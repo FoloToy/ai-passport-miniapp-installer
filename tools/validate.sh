@@ -28,6 +28,14 @@ run_static_checks() {
         tests/test_ui_pixel_math.c main/ui_pixel_math.c \
         -o "${test_dir}/test_ui_pixel_math"
     "${test_dir}/test_ui_pixel_math"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Irecovery/main \
+        tests/test_install_layout.c recovery/main/install_layout.c \
+        -o "${test_dir}/test_install_layout"
+    "${test_dir}/test_install_layout"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Ibootloader_components/recovery_boot_hook \
+        tests/test_recovery_hold.c -o "${test_dir}/test_recovery_hold"
+    "${test_dir}/test_recovery_hold"
+    python3 tests/test_build_recovery_bundle.py
     python3 tests/test_verify_firmware.py
     rm -rf "${test_dir}"
     echo "Host tests: PASS"

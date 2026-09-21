@@ -19,11 +19,14 @@ EXPECTED_IMAGES = (
 FLASH_SIZE = 8 * 1024 * 1024
 PARTITION_TABLE_OFFSET = 0x8000
 PARTITION_TABLE_SIZE = 0xC00
-APP_MAX_SIZE = 0x300000
-CARDID_OFFSET = 0x356000
-CARDID_SIZE = 0x4000
-RECOVERY_OFFSET = 0x700000
-RECOVERY_SIZE = 0x100000
+APP_PARTITION_SIZE = 0x650000
+APP_MAX_SIZE = 0x600000
+STORE_OFFSET = 0x660000
+STORE_SIZE = 0x4000
+NETCFG_OFFSET = 0x6BC000
+NETCFG_SIZE = 0x4000
+RECOVERY_OFFSET = 0x6C0000
+RECOVERY_SIZE = 0x140000
 ENTRY = struct.Struct("<HBBII16sI")
 RECOVERY_BOOT_MARKER = b"UP held: booting permanent recovery"
 
@@ -74,7 +77,7 @@ def parse_partition_table(raw: bytes) -> tuple[list[Partition], bool]:
 
 
 def verify_recovery_contract(merged: bytes, build_dir: Path) -> None:
-    """Enforce the artifact/layout contract used by mini-program BLE install."""
+    """Enforce the artifact/layout contract used by mini-program Wi-Fi install."""
     table = merged[
         PARTITION_TABLE_OFFSET : PARTITION_TABLE_OFFSET + PARTITION_TABLE_SIZE
     ]
@@ -84,8 +87,9 @@ def verify_recovery_contract(merged: bytes, build_dir: Path) -> None:
 
     by_label = {item.label: item for item in partitions}
     expected = {
-        "factory": Partition(0, 0, 0x10000, APP_MAX_SIZE, "factory"),
-        "cardid": Partition(1, 2, CARDID_OFFSET, CARDID_SIZE, "cardid"),
+        "factory": Partition(0, 0, 0x10000, APP_PARTITION_SIZE, "factory"),
+        "store": Partition(1, 2, STORE_OFFSET, STORE_SIZE, "store"),
+        "netcfg": Partition(1, 2, NETCFG_OFFSET, NETCFG_SIZE, "netcfg"),
         "recovery": Partition(0, 0x20, RECOVERY_OFFSET, RECOVERY_SIZE, "recovery"),
     }
     for label, wanted in expected.items():
@@ -97,23 +101,21 @@ def verify_recovery_contract(merged: bytes, build_dir: Path) -> None:
         if left.end > right.offset:
             raise ValueError(f"partitions {left.label!r} and {right.label!r} overlap")
     for item in partitions:
-        if item.label != "cardid" and item.offset < CARDID_OFFSET + CARDID_SIZE and CARDID_OFFSET < item.end:
-            raise ValueError(f"partition {item.label!r} overlaps protected cardid")
+        if item.label != "netcfg" and item.offset < NETCFG_OFFSET + NETCFG_SIZE and NETCFG_OFFSET < item.end:
+            raise ValueError(f"partition {item.label!r} overlaps protected Wi-Fi configuration")
         if item.label != "recovery" and item.offset < RECOVERY_OFFSET + RECOVERY_SIZE and RECOVERY_OFFSET < item.end:
             raise ValueError(f"partition {item.label!r} overlaps permanent Recovery")
 
     app_path = build_dir / "FoloToy-AI-Passport.bin"
     app_size = app_path.stat().st_size
     if app_size > APP_MAX_SIZE:
-        raise ValueError(f"application is {app_size} bytes; BLE limit is {APP_MAX_SIZE}")
+        raise ValueError(f"application is {app_size} bytes; public limit is {APP_MAX_SIZE}")
     if len(merged) <= 0x10000 or merged[0x10000] != 0xE9:
         raise ValueError("merged artifact has no ESP application image at 0x10000")
 
-    # A derivative may add resource partitions after cardid. The merged file is
-    # still acceptable only if protected regions contain padding, never a real
-    # device identity or a replacement Recovery payload.
+    # Protected regions must remain padding, never Wi-Fi settings or Recovery code.
     for label, offset, size in (
-        ("cardid", CARDID_OFFSET, CARDID_SIZE),
+        ("netcfg", NETCFG_OFFSET, NETCFG_SIZE),
         ("recovery", RECOVERY_OFFSET, RECOVERY_SIZE),
     ):
         payload = merged[offset : min(len(merged), offset + size)]
@@ -122,9 +124,9 @@ def verify_recovery_contract(merged: bytes, build_dir: Path) -> None:
 
     bootloader = (build_dir / "bootloader" / "bootloader.bin").read_bytes()
     if RECOVERY_BOOT_MARKER not in bootloader:
-        raise ValueError("bootloader is missing the 5-second UP Recovery hook")
+        raise ValueError("bootloader is missing the power-on UP Recovery hook")
 
-    print(f"Mini-program BLE contract: PASS (app {app_size} / {APP_MAX_SIZE} bytes)")
+    print(f"Mini-program Wi-Fi contract: PASS (app {app_size} / {APP_MAX_SIZE} bytes)")
 
 
 def main() -> int:

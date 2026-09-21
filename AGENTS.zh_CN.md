@@ -9,8 +9,8 @@
 ## 项目与安全基线
 
 - 目标平台：ESP32-C3、8 MB Flash、无 PSRAM、ESP-IDF 5.5.3。
-- 必须保持小程序 BLE 安装兼容：3 MB 应用上限、`cardid@0x356000`、
-  永久 `recovery@0x700000` 以及上键持续 5 秒进入 Recovery 的 bootloader hook
+- 必须保持小程序 Wi-Fi 安装兼容：6 MiB 公开应用上限、`netcfg@0x6BC000`、
+  永久 `recovery@0x6C0000` 以及开机时按住上键进入 Recovery 的 bootloader hook
   均为模板强制契约。
 - 保留用户已有修改。先执行 `git status --short --branch`，不得覆盖或清理无关文件。
 - 硬件事实优先级：产品规格与实测结果 → `components/bsp/include/bsp_pins.h` → BSP 头文件与实现 → 硬件指南 → README/demo。任务所需硬件细节未在这些来源中定义时，直接询问用户，不得猜测。

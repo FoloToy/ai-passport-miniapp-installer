@@ -4,3 +4,9 @@ sdkconfig.old
 managed_components/
 .vscode/
 .idea/
+
+# Local publishing credentials, receipts and generated artwork
+publication/
+assets/images/recovery-publisher/
+.DS_Store
+__pycache__/

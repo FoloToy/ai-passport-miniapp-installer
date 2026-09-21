@@ -2,69 +2,55 @@
   <a href="ble-recovery-compatibility.zh_CN.md">简体中文</a> · <strong>English</strong>
 </p>
 
-# Mini-Program BLE Firmware Compatibility
+# Mini-Program Wi-Fi Recovery Contract
 
-This repository is a derivative-firmware template. Every application built from
-it must remain installable by the AI Passport mini-program through the permanent
-Recovery already provisioned by the official factory firmware.
+This repository builds community applications for ESP32-C3 AI Passport devices with 8 MiB flash. The first-boot factory bundle has an empty application partition, so it starts Recovery at `0x6C0000` immediately. After an application is installed, powering on while holding UP enters Recovery again (200 ms debounce; no five-second hold).
 
-## How installation works
+## Template flash layout and upload limit
 
-The application does not implement the BLE flashing service. The user holds UP
-while powering on for five seconds; the custom bootloader then starts the
-factory-installed Recovery at `0x700000`. Recovery exposes the FFF0–FFF4 BLE
-service, verifies the device, receives the application and resource sections,
-protects device identity, commits a compatible partition table, and starts the
-new application.
+| Partition | Offset | Size |
+| --- | ---: | ---: |
+| Application | `0x10000` | `0x650000` (6.31 MiB) |
+| Shared app storage | `0x660000` | `0x4000` |
+| Saved Wi-Fi configuration | `0x6BC000` | `0x4000` |
+| Recovery | `0x6C0000` | `0x140000` (1.25 MiB) |
 
-The community artifact is therefore an input to Recovery, not a replacement for
-Recovery. A device whose permanent Recovery was erased must first be restored
-with the official USB recovery flow.
+The public application image limit is **6 MiB (`0x600000`)**. Keep the remaining space in the application partition as margin. The template has no `cardid` partition; protocol 4 retains one when a legacy application declares it. The BLE name is derived from the Wi-Fi STA MAC address.
 
-## Mandatory contract
+Upload the validated merged image `build/FoloToy-AI-Passport-full.bin`. It must contain the bootloader, a partition table with a valid MD5 marker, and the application image at `0x10000`. Its byte range must end before `netcfg`; neither saved credentials nor Recovery code may be included. Protocol 4 also installs resource partitions as described below.
 
-Derivative projects must preserve all of the following:
+The mini-program connects directly over BLE, scans nearby Wi-Fi networks, and sends credentials without a device code or Bluetooth PIN. Recovery saves the credentials in `netcfg`, keeps BLE active, accepts a direct HTTPS URL, file size and SHA-256, streams the image over Wi-Fi, verifies the complete download and application image, then reboots. The URL must return HTTP 200 with an exact Content-Length and a trusted TLS certificate; redirects and chunked responses are not supported. Nearby BLE clients can submit Wi-Fi credentials and installation commands while Recovery is running, so do not leave a device in Recovery around untrusted phones.
 
-- ESP32-C3, 8 MB Flash, ESP-IDF 5.5.3.
-- A merged ESP image starting at `0x0`, produced as
-  `build/FoloToy-AI-Passport-full.bin`.
-- One main application image at `0x10000`, no larger than `0x300000` bytes.
-- `cardid`: data/NVS at `0x356000`, size `0x4000`.
-- `recovery`: app/test at `0x700000`, size `0x100000`.
-- The bootloader hook under `bootloader_components/recovery_boot_hook/`, which
-  enters Recovery after the UP key is held for five seconds.
-- A valid partition-table MD5 marker and no partition overlap with either
-  protected region.
-- No device-specific `cardid` payload and no replacement Recovery payload in a
-  community artifact.
+The application does not need to implement BLE or Wi-Fi. Recovery remains installed across normal community installs, but software running on the ESP32-C3 can technically write flash; the partition layout alone is not hardware write protection. Saved Wi-Fi credentials are readable by community applications.
 
-Applications may add resource partitions, but the partitions must not overlap
-the protected regions. Required resource partitions must be included in the
-merged artifact rather than declared empty.
-
-## Enforced validation
-
-Run:
+## Build and install
 
 ```bash
 ./tools/validate.sh --firmware
+idf.py -C recovery build
+python3 tools/build_recovery_bundle.py --application build/FoloToy-AI-Passport-full.bin
 ```
 
-The check builds in an isolated directory, creates the merged image, verifies
-the bootloader/table/application offsets, parses the partition table, checks its
-MD5 and protected ranges, enforces the 3 MB application limit, rejects protected
-payload bytes, and confirms the Recovery boot hook is linked. CI runs the same
-gate. Do not publish an artifact when this command fails.
+The output `build/FoloToy-AI-Passport-Recovery-FirstBoot-full.bin` includes a bootloader and Recovery, with the application and Wi-Fi configuration left blank. Flash it at `0x0` to provision a device; its screen should show Recovery waiting for the mini-program. On a provisioned device, use the mini-program to install community firmware. A raw `0x0` write of the factory bundle would erase the installed application and saved Wi-Fi.
 
-Upload only `build/FoloToy-AI-Passport-full.bin`; the similarly named app-only
-`build/FoloToy-AI-Passport.bin` cannot pass mini-program compatibility checks.
+## Recovery protocol 4 installation
 
-## Flashing safety during development
+Protocol 4 reads the source partition table and installs the factory application,
+NVS, OTA slots, and resource partitions together. It retains partition addresses
+where they fit below `0x6B8000`; data partitions outside this range are relocated
+by label. Applications using hard-coded flash addresses need separate review.
+The main application remains limited to 6 MiB. A merged download may be up to
+8 MiB, but its application and resource allocations must fit the usable region.
+OTA selection data is cleared so the installed factory application boots first.
+Source bootloaders and source Recovery images are never installed.
 
-Never run `idf.py erase-flash` on a provisioned device. It destroys both the
-per-device identity and permanent Recovery. Prefer mini-program installation or
-the segmented `idf.py flash` development command, which does not write an image
-for the protected partitions. A raw single-file write from `0x0` is safe only
-when its byte range ends before `cardid`; a merged artifact containing later
-resource partitions spans the gap and must not be raw-flashed to a provisioned
-device.
+`0x6B8000` stores an installation-in-progress marker and `0x6B9000` stores a
+backup partition table. The bootloader enters permanent Recovery whenever the
+marker is present. Recovery restores the previous table after interrupted
+installation; this permits retry, not rollback of the overwritten application.
+The marker is cleared only after SHA-256, application verification, and table
+write/readback succeed. `netcfg` and permanent Recovery are preserved.
+
+Older Recovery versions require a USB update including the bootloader. File size
+alone cannot establish runtime compatibility. The current Pocket Scroll image
+exceeds the 6 MiB application limit and needs a smaller build.

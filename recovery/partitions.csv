@@ -1,0 +1,6 @@
+# Name,       Type, SubType, Offset,   Size,     Flags
+nvs,          data, nvs,     0x9000,   0x6000,
+phy_init,     data, phy,     0xf000,   0x1000,
+store,        data, nvs,     0x660000, 0x4000,
+netcfg,       data, nvs,     0x6bc000, 0x4000,
+recovery,     app,  factory, 0x6c0000, 0x140000,
