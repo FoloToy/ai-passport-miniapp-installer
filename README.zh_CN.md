@@ -4,6 +4,12 @@
 
 用手机为 AI Passport 安装社区玩法。本仓库是社区玩法 **592** 的源码，由 [SHLcy](https://github.com/SHLcy) 维护，基于 [FoloToy AI Passport](https://github.com/folotoy/ai-passport) 开发，保留原项目署名及许可。
 
+## 本地二创：薄荷色安装界面
+
+此目录是私人草稿 **741** 的本地创作版本，基于 SHLcy 的玩法 592；仅修改设备安装界面。原作者署名和 FoloToy MIT 许可证保留。
+
+新增浅色卡片、状态图标、三步提示和下载进度条。源码基线、构建与验证说明见[二创记录](docs/draft-741-ui.zh_CN.md)。此版本尚未上传到官网。
+
 ## 使用方法
 
 1. 首次通过 USB 刷入安装器完整固件，会清除原玩法和已保存的 Wi-Fi。

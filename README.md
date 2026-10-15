@@ -4,6 +4,12 @@
 
 Install community plays on AI Passport from your phone. This is the source for community project **592**, maintained by [SHLcy](https://github.com/SHLcy). It is based on [FoloToy AI Passport](https://github.com/folotoy/ai-passport); original attribution and licensing are retained.
 
+## Local derivative: Mint installer UI
+
+This directory is the local creative version for private draft **741**, based on SHLcy's project 592. It changes the device installer UI. Original author attribution and the FoloToy MIT license are retained.
+
+Adds light cards, state icons, three phase indicators and a download progress bar. See the [derivative record](docs/draft-741-ui.md) for provenance, build and validation details. This version has not been uploaded to the community website.
+
 ## Use
 
 1. Install the complete installer image over USB once. This clears the previous play and saved Wi-Fi.

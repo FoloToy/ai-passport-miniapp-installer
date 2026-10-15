@@ -1,0 +1,19 @@
+{
+  "date": "2026-10-15",
+  "purpose": "Unreleased source handover snapshot",
+  "source_branch": "main",
+  "base_commit": "127c56bc97b7ea85bf4bfd2b52ce4e2d80a30566",
+  "included_changes": [
+    "README.md",
+    "README.zh_CN.md",
+    "docs/draft-741-ui.md",
+    "docs/draft-741-ui.zh_CN.md",
+    "recovery/main/CMakeLists.txt",
+    "recovery/main/ui_min.c",
+    "recovery/main/ui_render.c",
+    "recovery/main/ui_render.h",
+    "tests/test_ui_render.c",
+    "tools/validate.sh"
+  ],
+  "verification": "Remote SHA checked; not a functional or release acceptance."
+}

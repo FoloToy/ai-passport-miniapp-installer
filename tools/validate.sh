@@ -35,6 +35,10 @@ run_static_checks() {
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Ibootloader_components/recovery_boot_hook \
         tests/test_recovery_hold.c -o "${test_dir}/test_recovery_hold"
     "${test_dir}/test_recovery_hold"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Irecovery/main \
+        tests/test_ui_render.c recovery/main/ui_render.c \
+        -o "${test_dir}/test_ui_render"
+    "${test_dir}/test_ui_render"
     python3 tests/test_build_recovery_bundle.py
     python3 tests/test_verify_firmware.py
     rm -rf "${test_dir}"
