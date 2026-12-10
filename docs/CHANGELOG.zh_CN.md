@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 安装器屏幕加入操作提示，移植自默认固件的 Recovery。手机连接前显示 AI Passport 小程序码、「微信扫码，或打开 App」以及要选的设备尾号；连接后按阶段提示下一步（选 2.4 GHz Wi-Fi、在玩法社区选玩法、校验/安装进度、Wi-Fi 失败、安装失败和玩法不兼容），并可用按键显示本机的 App 安装码。屏幕文字为简体中文。体积增加约 53 KB（安装器 900,336 字节，分区剩余 31%）。第三方：Project Nayuki QR Code generator v1.8.0（MIT，`recovery/components/installer_qr/LICENSE`），字形取自霞鹜文楷（OFL 1.1，`recovery/main/LXGW-WenKai-OFL.txt`）。
+
 - 安装改为先校验、后擦除：Recovery 先完整下载一遍，校验 SHA-256、分区表和应用镜像，通过后才擦除并下载第二遍写入；文件损坏或被篡改时不会再清掉已安装的玩法。同时只按应用实际大小擦除、写入安装标记和分区表备份后回读确认、Wi-Fi 断开时通知手机、安装中拒绝重启命令。进度分为校验（0–39%）和写入（40–99%）两段。移植自默认固件的 Recovery，体积增加约 1.2 KB。
 
 - 安装器屏幕改为显示「AI PASSPORT / WIRELESS / INSTALLER」。安装器固件缩小约 24%（1,110,624 → 845,408 字节），移除了从未使用的 TLS 服务端、Wi-Fi 热点与企业认证、IPv6、蓝牙配对和老旧加密算法代码；蓝牙协议、Wi-Fi 配网和 HTTPS 安装流程不变。
