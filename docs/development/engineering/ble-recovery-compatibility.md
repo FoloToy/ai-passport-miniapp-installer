@@ -44,6 +44,16 @@ The main application remains limited to 6 MiB. A merged download may be up to
 OTA selection data is cleared so the installed factory application boots first.
 Source bootloaders and source Recovery images are never installed.
 
+Recovery downloads the file twice. The first pass writes nothing: it checks
+the file SHA-256, the merged partition table, and the application's segment
+headers, checksum and appended hash, and measures the real application size.
+Only then does it set the marker, erase the application's real size (not the
+whole partition) plus the other target partitions, and download again to
+write. A bad link, truncated file or tampered package therefore leaves the
+installed application untouched. Progress reports 0-39 % while verifying and
+40-99 % while writing. A reboot command is refused while an installation is
+running.
+
 `0x6B8000` stores an installation-in-progress marker and `0x6B9000` stores a
 backup partition table. The bootloader enters permanent Recovery whenever the
 marker is present. Recovery restores the previous table after interrupted

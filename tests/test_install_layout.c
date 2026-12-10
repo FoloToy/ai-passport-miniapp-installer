@@ -33,6 +33,10 @@ int main(void)
     base();entry(3,1,2,0x310000,0x4000,"nvs");assert(!install_layout_build(table,&p));
     base();table[28]=1;assert(!install_layout_build(table,&p));
     base();entry(3,0,0x10,0x360000,0x400000,"ota_0");assert(!install_layout_build(table,&p));
+    assert(install_writable(0x9000,0x1000) && install_writable(0x10000,0x6a8000));
+    assert(!install_writable(0x8000,0x1000) && !install_writable(0x6b8000,0x1000));
+    assert(!install_writable(0x6b7000,0x2000) && !install_writable(0x10000,0));
+    assert(!install_writable(0x10000,0xfffff000u));
     puts("Recovery layout tests: PASS");
     return 0;
 }

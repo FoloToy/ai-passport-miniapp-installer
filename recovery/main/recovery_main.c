@@ -1,5 +1,6 @@
 #include "ui_min.h"
 #include "wifi_install.h"
+#include "install_engine.h"
 
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -96,6 +97,7 @@ typedef struct {
 
 static uint8_t s_addr_type;
 static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+static bool s_wifi_error, s_incompatible, s_unavailable;
 static uint16_t s_status_handle;
 static uint16_t s_wifi_list_handle;
 static volatile uint8_t s_state = OTA_IDLE;
@@ -163,15 +165,16 @@ static ota_status_packet_t current_status(void)
 
 static void notify_status(void)
 {
-    const char *label = "WAIT";
-    if (s_state == OTA_WIFI_CONNECTING) label = "WIFI";
-    else if (s_state == OTA_WIFI_READY) label = "WIFI READY";
-    else if (s_state == OTA_DOWNLOADING || s_state == OTA_RECEIVING) label = "DOWNLOAD";
-    else if (s_state == OTA_VERIFYING) label = "VERIFY";
-    else if (s_state == OTA_READY) label = "DONE";
-    else if (s_state == OTA_ERROR) label = "ERROR";
+    bool phone = s_conn_handle != BLE_HS_CONN_HANDLE_NONE;
+    installer_status_t screen = phone ? I_CONNECTED : I_WAIT;
+    if (s_unavailable) screen = I_UNAVAILABLE;
+    else if (s_state == OTA_WIFI_CONNECTING) screen = I_WIFI;
+    else if (s_state == OTA_WIFI_READY) screen = I_ONLINE;
+    else if (s_state == OTA_DOWNLOADING || s_state == OTA_RECEIVING || s_state == OTA_VERIFYING) screen = I_TRANSFER;
+    else if (s_state == OTA_READY) screen = I_DONE;
+    else if (s_state == OTA_ERROR) screen = s_wifi_error ? I_WIFI_ERROR : s_incompatible ? I_INCOMPATIBLE : I_ERROR;
     unsigned percent = s_total ? (unsigned)((uint64_t)s_received * 100 / s_total) : 0;
-    ui_min_show(label, percent);
+    ui_min_show(screen, percent, phone);
     if (s_conn_handle == BLE_HS_CONN_HANDLE_NONE || !s_status_handle) return;
     ota_status_packet_t status = current_status();
     struct os_mbuf *om = ble_hs_mbuf_from_flat(&status, sizeof(status));
@@ -195,12 +198,16 @@ static void installation_event(install_event_t event, uint32_t value,
         struct os_mbuf *om = ble_hs_mbuf_from_flat(packet, 3 + packet[2]);
         if (om) ble_gatts_notify_custom(s_conn_handle, s_wifi_list_handle, om);
     } else if (event == INSTALL_EVENT_WIFI_CONNECTING) {
+        s_wifi_error = s_incompatible = false;
         s_state = OTA_WIFI_CONNECTING; notify_status();
     } else if (event == INSTALL_EVENT_WIFI_CONNECTED) {
         if (s_state != OTA_DOWNLOADING && s_state != OTA_READY) {
             s_state = OTA_WIFI_READY; s_error = ERR_NONE; notify_status();
         }
+    } else if (event == INSTALL_EVENT_WIFI_LOST) {
+        if (s_state == OTA_WIFI_READY) { s_state = OTA_IDLE; notify_status(); }
     } else if (event == INSTALL_EVENT_WIFI_FAILED) {
+        s_wifi_error = true; s_incompatible = false;
         ESP_LOGW(TAG, "Wi-Fi failed %lu %s", (unsigned long)value, text ? text : "");
         set_error(ERR_COMMAND);
     } else if (event == INSTALL_EVENT_PROGRESS) {
@@ -214,6 +221,8 @@ static void installation_event(install_event_t event, uint32_t value,
         vTaskDelay(pdMS_TO_TICKS(1200));
         esp_restart();
     } else if (event == INSTALL_EVENT_FAILED) {
+        s_wifi_error = false;
+        s_incompatible = value == ESP_ERR_NOT_SUPPORTED || value == ESP_ERR_INVALID_SIZE;
         set_error(ERR_FLASH);
     }
 }
@@ -297,7 +306,11 @@ static int control_access(uint16_t conn_handle, uint16_t attr_handle,
     }
     switch (data[0]) {
     case CMD_ABORT: s_transfer_len = s_transfer_received = 0; return 0;
-    case CMD_REBOOT: xTaskCreate(restart_task, "ota_restart", 2048, NULL, 5, NULL); return 0;
+    case CMD_REBOOT:
+        /* Refuse while a download owns Flash; once reserved, no install can start. */
+        if (!wifi_install_reserve()) return BLE_ATT_ERR_UNLIKELY;
+        xTaskCreate(restart_task, "ota_restart", 2048, NULL, 5, NULL);
+        return 0;
     case CMD_STATUS: notify_status(); return 0;
     default: set_error(ERR_COMMAND); return 0;
     }
@@ -420,6 +433,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         break;
     case BLE_GAP_EVENT_DISCONNECT:
         s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+        notify_status();
         advertise();
         break;
     case BLE_GAP_EVENT_ADV_COMPLETE:
@@ -450,7 +464,7 @@ static void host_task(void *arg)
 
 static void init_ui(void)
 {
-    if (ui_min_init() != ESP_OK) ESP_LOGE(TAG, "minimal display initialization failed");
+    if (ui_min_init(s_device_name) != ESP_OK) ESP_LOGE(TAG, "minimal display initialization failed");
 }
 
 void app_main(void)
@@ -458,6 +472,8 @@ void app_main(void)
     esp_err_t err = wifi_install_repair_table();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Partition repair failed: %s", esp_err_to_name(err));
+        load_device_name();
+        s_unavailable = true;
         init_ui();
         set_error(ERR_FLASH);
         return;
