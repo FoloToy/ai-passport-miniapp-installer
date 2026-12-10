@@ -82,7 +82,8 @@ static void ui_task(void *arg)
     char last_status[24] = "";
     unsigned last_percent = 101;
     draw_row(32, "AI PASSPORT", 0xE007);
-    draw_row(64, "RECOVERY", 0xFFFF);
+    draw_row(64, "WIRELESS", 0xFFFF);
+    draw_row(96, "INSTALLER", 0xFFFF);
     for (;;) {
         char status[24];
         unsigned percent;

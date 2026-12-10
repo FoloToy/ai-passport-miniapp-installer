@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 安装器屏幕改为显示「AI PASSPORT / WIRELESS / INSTALLER」。安装器固件缩小约 24%（1,110,624 → 845,408 字节），移除了从未使用的 TLS 服务端、Wi-Fi 热点与企业认证、IPv6、蓝牙配对和老旧加密算法代码；蓝牙协议、Wi-Fi 配网和 HTTPS 安装流程不变。
+
 - 项目由「小程序玩法安装器」更名为「AI Passport 无线安装器」。
 
 - 移除 Recovery 设备验证码和蓝牙 PIN 验证；小程序连接后直接进入 Wi-Fi 设置与安装流程。

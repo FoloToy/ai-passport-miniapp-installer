@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- The installer screen now reads "AI PASSPORT / WIRELESS / INSTALLER". The installer firmware is about 24% smaller (1,110,624 → 845,408 bytes) after removing TLS server, Wi-Fi SoftAP/enterprise, IPv6, BLE pairing and legacy cipher code it never used; the BLE protocol, Wi-Fi setup and HTTPS install are unchanged.
+
 - Renamed the project from Mini Program Play Installer to AI Passport Wireless Installer.
 
 - Removed Recovery device-code and Bluetooth PIN prompts. The mini-program now connects directly before Wi-Fi setup and installation.
