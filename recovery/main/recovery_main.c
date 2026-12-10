@@ -1,5 +1,6 @@
 #include "ui_min.h"
 #include "wifi_install.h"
+#include "install_engine.h"
 
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -200,6 +201,8 @@ static void installation_event(install_event_t event, uint32_t value,
         if (s_state != OTA_DOWNLOADING && s_state != OTA_READY) {
             s_state = OTA_WIFI_READY; s_error = ERR_NONE; notify_status();
         }
+    } else if (event == INSTALL_EVENT_WIFI_LOST) {
+        if (s_state == OTA_WIFI_READY) { s_state = OTA_IDLE; notify_status(); }
     } else if (event == INSTALL_EVENT_WIFI_FAILED) {
         ESP_LOGW(TAG, "Wi-Fi failed %lu %s", (unsigned long)value, text ? text : "");
         set_error(ERR_COMMAND);
@@ -297,7 +300,11 @@ static int control_access(uint16_t conn_handle, uint16_t attr_handle,
     }
     switch (data[0]) {
     case CMD_ABORT: s_transfer_len = s_transfer_received = 0; return 0;
-    case CMD_REBOOT: xTaskCreate(restart_task, "ota_restart", 2048, NULL, 5, NULL); return 0;
+    case CMD_REBOOT:
+        /* Refuse while a download owns Flash; once reserved, no install can start. */
+        if (!wifi_install_reserve()) return BLE_ATT_ERR_UNLIKELY;
+        xTaskCreate(restart_task, "ota_restart", 2048, NULL, 5, NULL);
+        return 0;
     case CMD_STATUS: notify_status(); return 0;
     default: set_error(ERR_COMMAND); return 0;
     }

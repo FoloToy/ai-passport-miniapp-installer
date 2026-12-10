@@ -7,6 +7,8 @@ static void put32(uint8_t *p, uint32_t v)
 { for (unsigned i=0; i<4; i++) p[i] = v >> (8*i); }
 static bool overlap(uint32_t a, uint32_t n, uint32_t b, uint32_t m)
 { return a < b+m && b < a+n; }
+bool install_writable(uint32_t at, uint32_t size)
+{ return at>=0x9000 && at<INSTALL_DATA_END && size && size<=INSTALL_DATA_END-at; }
 static void encode(uint8_t *out, const install_part_t *p)
 {
     memset(out, 0, 32); out[0]=0xaa; out[1]=0x50;

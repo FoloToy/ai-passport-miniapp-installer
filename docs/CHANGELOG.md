@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Installation now verifies before it erases: Recovery downloads the package once to check its SHA-256, partition table and application image, and only then erases and writes on a second download, so a bad or tampered file no longer wipes the installed play. It erases only the application's real size, reads back the journal and table backup, reports Wi-Fi loss to the phone, and refuses a reboot command during an installation. Progress now covers verification (0-39 %) and writing (40-99 %). Ported from the default firmware's Recovery; adds about 1.2 KB.
+
 - The installer screen now reads "AI PASSPORT / WIRELESS / INSTALLER". The installer firmware is about 24% smaller (1,110,624 → 845,408 bytes) after removing TLS server, Wi-Fi SoftAP/enterprise, IPv6, BLE pairing and legacy cipher code it never used; the BLE protocol, Wi-Fi setup and HTTPS install are unchanged.
 
 - Renamed the project from Mini Program Play Installer to AI Passport Wireless Installer.

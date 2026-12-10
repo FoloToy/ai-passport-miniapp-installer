@@ -5,6 +5,7 @@
 #define INSTALL_MAX_PARTS 30
 #define INSTALL_DATA_END 0x6b8000u
 #define INSTALL_JOURNAL 0x6b8000u
+#define INSTALL_JOURNAL_MAGIC 0x49505234u
 #define INSTALL_BACKUP 0x6b9000u
 #define INSTALL_APP_LIMIT 0x600000u
 
@@ -22,3 +23,5 @@ typedef struct {
 } install_layout_t;
 /* Input MD5 must be checked by the caller. Output MD5 is filled by the caller. */
 bool install_layout_build(const uint8_t *table, install_layout_t *plan);
+/* Every erase and write must stay between the partition table and the journal. */
+bool install_writable(uint32_t at, uint32_t size);
