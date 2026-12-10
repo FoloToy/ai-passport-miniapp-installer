@@ -1,6 +1,6 @@
 <p align="right"><strong>简体中文</strong> · <a href="README.md">English</a></p>
 
-# 小程序玩法安装器
+# AI Passport 无线安装器
 
 用手机为 AI Passport 安装社区玩法。本仓库是社区玩法 **592** 的源码，由 [SHLcy](https://github.com/SHLcy) 维护，基于 [FoloToy AI Passport](https://github.com/folotoy/ai-passport) 开发，保留原项目署名及许可。
 

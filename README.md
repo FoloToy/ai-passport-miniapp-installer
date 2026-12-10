@@ -1,6 +1,6 @@
 <p align="right"><a href="README.zh_CN.md">简体中文</a> · <strong>English</strong></p>
 
-# Mini Program Play Installer
+# AI Passport Wireless Installer
 
 Install community plays on AI Passport from your phone. This is the source for community project **592**, maintained by [SHLcy](https://github.com/SHLcy). It is based on [FoloToy AI Passport](https://github.com/folotoy/ai-passport); original attribution and licensing are retained.
 

@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Renamed the project from Mini Program Play Installer to AI Passport Wireless Installer.
+
 - Removed Recovery device-code and Bluetooth PIN prompts. The mini-program now connects directly before Wi-Fi setup and installation.
 
 - Added the supplied 80-byte CW2017 profile for the specified 520 mAh cell, including content/update-flag checks, verified writes, the required restart sequence, and bounded SOC-readiness polling.
