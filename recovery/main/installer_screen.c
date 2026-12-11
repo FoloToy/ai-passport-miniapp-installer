@@ -88,6 +88,10 @@ static bool app_code_available(const installer_screen_t *s)
 
 void installer_key(installer_screen_t *s, installer_key_t key)
 {
+    if (!s->phone_connected && !locked(s->status)) {
+        s->page = (s->page + (key == INSTALL_KEY_UP ? 2u : 1u)) % 3u;
+        return;
+    }
     if (!app_code_available(s)) return;
     if (key == INSTALL_KEY_CONFIRM) {
         if (s->show_app_code) s->show_app_code = false;
@@ -97,24 +101,25 @@ void installer_key(installer_screen_t *s, installer_key_t key)
 
 static void wechat_code(band_t *band)
 {
-    const int x = (240 - WECHAT_SIZE) / 2, y = 66;
+    const int x = (240 - WECHAT_SIZE) / 2, y = 64;
     for (int row = band->y; row < band->y + band->h; ++row) {
         if (row < y || row >= y + WECHAT_SIZE) continue;
         for (int col = 0; col < WECHAT_SIZE; ++col) {
             size_t offset = (size_t)(row - y) * WECHAT_SIZE + col;
-            uint8_t indices = wechat_pixels[offset / 2];
-            band->px[(row - band->y) * 240 + x + col] = wechat_palette[col % 2 ? indices & 15 : indices >> 4];
+            bool dark = wechat_bits[offset / 8] & (0x80 >> (offset % 8));
+            band->px[(row - band->y) * 240 + x + col] = dark ? 0x0000 : 0xffff;
         }
     }
 }
 
-static void app_code(band_t *band, const installer_code_t *qr)
+/* Draws a QR code centred in a box x 0..240, y top..top+box. */
+static void qr_code(band_t *band, const installer_code_t *qr, int top, int box)
 {
     if (!qr || !qr->modules[0]) return;
-    const int quiet = 4, size = qrcodegen_getSize(qr->modules);
-    const int scale = 184 / (size + quiet * 2);
+    const int quiet = 2, size = qrcodegen_getSize(qr->modules);
+    const int scale = box / (size + quiet * 2);
     const int width = (size + quiet * 2) * scale;
-    const int x = (240 - width) / 2, y = 66 + (184 - width) / 2;
+    const int x = (240 - width) / 2, y = top + (box - width) / 2;
     rect(band, x, y, width, width, 0xffff);
     for (int row = 0; row < size; ++row) {
         int top = y + (row + quiet) * scale;
@@ -136,7 +141,7 @@ void installer_band(const installer_screen_t *s, int y, int height, uint16_t *pi
 {
     band_t b = { y, height, pixels };
     for (int i = 0; i < 240 * height; i++) pixels[i] = BG;
-    label(&b, 12, 6, "安装器", ACCENT); /* the glyph set has no 线 */
+    label(&b, 12, 6, "无线安装器", ACCENT);
     char id[28];
     snprintf(id, sizeof id, "设备 %s", s->suffix);
     label(&b, 132, 6, id, INK);
@@ -149,17 +154,25 @@ void installer_band(const installer_screen_t *s, int y, int height, uint16_t *pi
     if (!locked(s->status)) {
         if (!s->phone_connected) {
             /* Mini program and App share this one screen: same code, same pairing. */
-            label(&b, -1, 38, "会完全覆盖当前玩法", ACCENT);
-            wechat_code(&b);
-            label(&b, -1, 250, "微信扫码，或打开 App", INK);
+            /* Three codes, switched with the keys: mini program, Android, iOS. */
+            static const char *const titles[] = { "微信扫码打开小程序", "安卓手机扫码下载 App",
+                                                  "iPhone 扫码用 TestFlight" };
+            unsigned page = s->page < 3 ? s->page : 0;
+            label(&b, -1, 38, titles[page], ACCENT);
+            if (page == 0) wechat_code(&b);
+            else qr_code(&b, page == 1 ? s->android_code : s->ios_code, 64, 176);
             char connect[64];
             snprintf(connect, sizeof connect, "在「设备」选尾号 %s", s->suffix);
-            label(&b, -1, 280, connect, ACCENT);
+            label(&b, -1, 246, connect, INK);
+            label(&b, -1, 270, "安装玩法会覆盖当前玩法", INK);
+            char hint[40];
+            snprintf(hint, sizeof hint, "上下键切换  %u/3", page + 1);
+            label(&b, -1, 296, hint, ACCENT);
             return;
         }
         if (s->show_app_code && app_code_available(s)) {
             label(&b, -1, 38, "App 安装码", ACCENT);
-            app_code(&b, s->app_code);
+            qr_code(&b, s->app_code, 66, 184);
             label(&b, -1, 255, "在已连接的 App 中", INK);
             label(&b, -1, 279, "点「扫一扫安装」", ACCENT);
             return;
