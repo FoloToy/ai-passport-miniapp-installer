@@ -1,6 +1,8 @@
 idf_component_register(
     SRCS "main.c"
          "ui_pixel.c"
+         "p_font_14.c"
+         "p_font_20.c"
          "ui_pixel_math.c"
          "demo_display.c"
          "demo_button.c"
