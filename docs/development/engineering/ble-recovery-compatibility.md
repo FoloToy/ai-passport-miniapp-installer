@@ -37,12 +37,23 @@ The output `build/FoloToy-AI-Passport-Recovery-FirstBoot-full.bin` includes a bo
 
 Protocol 4 reads the source partition table and installs the factory application,
 NVS, OTA slots, and resource partitions together. It retains partition addresses
-where they fit below `0x6B8000`; data partitions outside this range are relocated
+where they fit below `0x6B4000`; data partitions outside this range are relocated
 by label. Applications using hard-coded flash addresses need separate review.
-The main application remains limited to 6 MiB. A merged download may be up to
+The installer accepts applications up to `0x6A4000` (6.64 MiB), starting at any
+64 KiB slot of the source image; the limit for public uploads stays 6 MiB. A
+merged download may be up to
 8 MiB, but its application and resource allocations must fit the usable region.
 OTA selection data is cleared so the installed factory application boots first.
 Source bootloaders and source Recovery images are never installed.
+
+The device identity (serial number and key) is at `0x356000`-`0x359FFF`.
+Applications up to 3.27 MiB leave it there. For a larger one, Recovery first
+copies it to the vault at `0x6B4000`-`0x6B7FFF`, verifies the copy, and records
+that in the second word of the installation marker before erasing anything.
+Installing a smaller application later puts it back. A large application cannot
+read the identity at `0x356000`. Recovery reports version 4.1 and capability
+flags `0x10` (vault) and `0x20` (relocation); clients limit applications to
+3.27 MiB when the flags are missing.
 
 Recovery downloads the file twice. The first pass writes nothing: it checks
 the file SHA-256, the merged partition table, and the application's segment

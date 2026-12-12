@@ -36,6 +36,11 @@ run_static_checks() {
         tests/test_install_stream.c recovery/main/install_stream.c \
         -o "${test_dir}/test_install_stream"
     "${test_dir}/test_install_stream"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Itests/stubs -Irecovery/main \
+        tests/test_install_engine.c recovery/main/install_engine.c \
+        recovery/main/install_layout.c recovery/main/install_stream.c \
+        -o "${test_dir}/test_install_engine"
+    "${test_dir}/test_install_engine"
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Ibootloader_components/recovery_boot_hook \
         tests/test_recovery_hold.c -o "${test_dir}/test_recovery_hold"
     "${test_dir}/test_recovery_hold"
