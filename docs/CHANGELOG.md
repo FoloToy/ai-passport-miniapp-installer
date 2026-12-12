@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- The installer's first screen now has two codes instead of three: the WeChat mini program code, and one App download code for both Android and iPhone that opens `https://ai-passport.folotoy.cn/get-app/`. Store links (the APK version, TestFlight or the App Store) now change on the website without updating the installer.
+
 - The installer now accepts plays up to 6.64 MiB (phones previously limited it to 3.27 MiB). It moves the device identity from `0x356000` to a verified vault at `0x6B4000` before installing a large play and puts it back for a small one; a power loss at any point keeps one good copy. It also accepts apps that start outside `0x10000` and shrinks empty resource partitions to fit. Reports Recovery 4.1 and capability flags `0x10`/`0x20`. Downloads favour Wi-Fi with a larger TCP window. Ported from the default firmware's Recovery; the image is 890,016 bytes.
 
 - The installer's first screen now has three codes switched with the up and down keys (shown as 1/3, 2/3, 3/3): the WeChat mini program code, an Android APK download code, and an iPhone TestFlight code. The Android and iOS codes are generated at runtime from their links, and the mini program code is stored at 1 bit per pixel, so the installer shrinks to 885,456 bytes (about 15 KB smaller). The title now reads "Wireless Installer" in Chinese. Glyphs and the code image come from the new `tools/build_installer_art.py`.

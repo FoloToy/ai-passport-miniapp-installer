@@ -18,7 +18,7 @@ static SemaphoreHandle_t s_sent;
 static QueueHandle_t s_keys;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static installer_screen_t s_screen;
-static installer_code_t s_app_code, s_android_code, s_ios_code;
+static installer_code_t s_app_code, s_download_code;
 static unsigned s_rev = 1;
 
 static bool on_color_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *arg)
@@ -69,8 +69,7 @@ esp_err_t ui_min_init(const char *name)
 {
     s_screen = (installer_screen_t){ .status = I_WAIT };
     if (installer_make_app_code(name, &s_app_code)) s_screen.app_code = &s_app_code;
-    if (installer_make_url_code(INSTALLER_ANDROID_URL, &s_android_code)) s_screen.android_code = &s_android_code;
-    if (installer_make_url_code(INSTALLER_IOS_URL, &s_ios_code)) s_screen.ios_code = &s_ios_code;
+    if (installer_make_url_code(INSTALLER_APP_URL, &s_download_code)) s_screen.download_code = &s_download_code;
     if (name && strlen(name) >= 4) snprintf(s_screen.suffix, sizeof s_screen.suffix, "%.4s", name + strlen(name) - 4);
     esp_err_t err = bsp_display_init();
     if (err != ESP_OK) return err;

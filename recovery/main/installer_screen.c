@@ -89,7 +89,7 @@ static bool app_code_available(const installer_screen_t *s)
 void installer_key(installer_screen_t *s, installer_key_t key)
 {
     if (!s->phone_connected && !locked(s->status)) {
-        s->page = (s->page + (key == INSTALL_KEY_UP ? 2u : 1u)) % 3u;
+        s->page = s->page ? 0 : 1;
         return;
     }
     if (!app_code_available(s)) return;
@@ -153,20 +153,17 @@ void installer_band(const installer_screen_t *s, int y, int height, uint16_t *pi
     }
     if (!locked(s->status)) {
         if (!s->phone_connected) {
-            /* Mini program and App share this one screen: same code, same pairing. */
-            /* Three codes, switched with the keys: mini program, Android, iOS. */
-            static const char *const titles[] = { "微信扫码打开小程序", "安卓手机扫码下载 App",
-                                                  "iPhone 扫码用 TestFlight" };
-            unsigned page = s->page < 3 ? s->page : 0;
-            label(&b, -1, 38, titles[page], ACCENT);
+            /* Two codes, switched with the keys: mini program, App download page. */
+            unsigned page = s->page ? 1 : 0;
+            label(&b, -1, 38, page ? "手机扫码下载 App" : "微信扫码打开小程序", ACCENT);
             if (page == 0) wechat_code(&b);
-            else qr_code(&b, page == 1 ? s->android_code : s->ios_code, 64, 176);
+            else qr_code(&b, s->download_code, 64, 176);
             char connect[64];
             snprintf(connect, sizeof connect, "在「设备」选尾号 %s", s->suffix);
             label(&b, -1, 246, connect, INK);
             label(&b, -1, 270, "安装玩法会覆盖当前玩法", INK);
             char hint[40];
-            snprintf(hint, sizeof hint, "上下键切换  %u/3", page + 1);
+            snprintf(hint, sizeof hint, "上下键切换  %u/2", page + 1);
             label(&b, -1, 296, hint, ACCENT);
             return;
         }
