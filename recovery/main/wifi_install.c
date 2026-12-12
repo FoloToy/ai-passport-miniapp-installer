@@ -1,6 +1,7 @@
 #include "wifi_install.h"
 #include "install_engine.h"
 
+#include "esp_coexist.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
@@ -129,7 +130,13 @@ static esp_err_t download_application(const work_t *work)
     if (!wifi_install_connected()) return ESP_ERR_INVALID_STATE;
     const install_source_t source = { .url = work->url, .sha256 = work->sha256,
                                       .total_size = work->total_size, .app_offset = work->app_offset };
-    return installer_apply(&source, report_progress);
+    /* The phone waits 10 minutes: favour Wi-Fi over BLE while downloading. */
+    (void)esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
+    (void)esp_wifi_set_ps(WIFI_PS_NONE);
+    esp_err_t err = installer_apply(&source, report_progress);
+    (void)esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    (void)esp_coex_preference_set(ESP_COEX_PREFER_BALANCE);
+    return err;
 }
 
 bool wifi_install_reserve(void)

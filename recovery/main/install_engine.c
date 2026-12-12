@@ -16,8 +16,8 @@
 #include <string.h>
 
 #define APP_OFFSET 0x10000u
-#define MAX_PUBLIC_APP_SIZE 0x600000u
-#define CHUNK 4096u
+#define SECTOR 4096u
+#define CHUNK_MAX 16384u
 
 static const char *TAG = "install_engine";
 
@@ -80,10 +80,133 @@ static esp_err_t begin_install(void)
     return err;
 }
 
+static uint32_t le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* How much an identity region looks like one: 0 no NVS page, 1 an NVS page,
+ * 2 an NVS page naming the device key. Every page is checked because NVS
+ * garbage collection can move the key out of the first one. */
+static esp_err_t identity_level(uint32_t addr, uint8_t *buf, unsigned *level)
+{
+    static const char *const keys[] = { "folotoy-key", "DeviceKey" };
+    *level = 0;
+    for (uint32_t off = 0; off < INSTALL_ID_VAULT_SIZE; off += SECTOR) {
+        esp_err_t err = esp_flash_read(NULL, buf, addr + off, SECTOR);
+        if (err != ESP_OK) return err;
+        bool state = buf[0] == 0xfe || buf[0] == 0xfc || buf[0] == 0xf8; /* active, full, freeing */
+        if (!state || buf[1] != 0xff || buf[2] != 0xff || buf[3] != 0xff ||
+            (buf[8] != 0xfe && buf[8] != 0xff)) continue;
+        if (!*level) *level = 1;
+        for (unsigned k = 0; k < 2; k++) {
+            size_t n = strlen(keys[k]);
+            for (size_t i = 0; i + n <= SECTOR; i++)
+                if (!memcmp(buf + i, keys[k], n)) { *level = 2; return ESP_OK; }
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_err_t hash_region(uint32_t addr, uint8_t *buf, uint8_t out[32])
+{
+    mbedtls_sha256_context sha;
+    mbedtls_sha256_init(&sha);
+    esp_err_t err = mbedtls_sha256_starts(&sha, 0) ? ESP_FAIL : ESP_OK;
+    for (uint32_t off = 0; err == ESP_OK && off < INSTALL_ID_VAULT_SIZE; off += SECTOR) {
+        err = esp_flash_read(NULL, buf, addr + off, SECTOR);
+        if (err == ESP_OK && mbedtls_sha256_update(&sha, buf, SECTOR)) err = ESP_FAIL;
+    }
+    if (err == ESP_OK && mbedtls_sha256_finish(&sha, out)) err = ESP_FAIL;
+    mbedtls_sha256_free(&sha);
+    return err;
+}
+
+static esp_err_t copy_identity(uint32_t from, uint32_t to, uint8_t *buf)
+{
+    uint8_t want[32], got[32];
+    esp_err_t err = hash_region(from, buf, want);
+    if (err == ESP_OK) err = hash_region(to, buf, got);
+    if (err != ESP_OK || !memcmp(want, got, sizeof(want))) return err;
+    err = esp_flash_erase_region(NULL, to, INSTALL_ID_VAULT_SIZE);
+    for (uint32_t off = 0; err == ESP_OK && off < INSTALL_ID_VAULT_SIZE; off += SECTOR) {
+        err = esp_flash_read(NULL, buf, from + off, SECTOR);
+        if (err == ESP_OK) err = esp_flash_write(NULL, buf, to + off, SECTOR);
+    }
+    if (err == ESP_OK) err = hash_region(to, buf, got);
+    return err == ESP_OK && memcmp(want, got, sizeof(want)) ? ESP_ERR_INVALID_CRC : err;
+}
+
+/* Runs after the journal is set and before 0x356000 is erased. The second
+ * journal word is written only once the copy is verified, so a retry after a
+ * power loss never replaces a good vault with a half-erased original. */
+static esp_err_t vault_identity(uint8_t *buf)
+{
+    uint32_t mark;
+    esp_err_t err = esp_flash_read(NULL, &mark, INSTALL_JOURNAL + 4, 4);
+    if (err != ESP_OK || mark == INSTALL_VAULTED_MAGIC) return err;
+    unsigned original, vault;
+    err = identity_level(PASSPORT_ID_START, buf, &original);
+    if (err == ESP_OK) err = identity_level(INSTALL_ID_VAULT_START, buf, &vault);
+    /* With a good vault, replace it only if the running layout really keeps the
+     * identity at 0x356000; under a large app those bytes belong to the app. */
+    bool in_place = false;
+    if (err == ESP_OK) err = esp_flash_read(NULL, buf, 0x8000, INSTALL_TABLE_SIZE);
+    for (unsigned i = 0; err == ESP_OK && i < INSTALL_MAX_PARTS && buf[i * 32] == 0xaa; i++)
+        if (buf[i * 32 + 2] == 1 && le32(buf + i * 32 + 4) == PASSPORT_ID_START &&
+            le32(buf + i * 32 + 8) == INSTALL_ID_VAULT_SIZE) in_place = true;
+    if (err == ESP_OK && original && (vault < 2 || (in_place && original == 2)))
+        err = copy_identity(PASSPORT_ID_START, INSTALL_ID_VAULT_START, buf);
+    mark = INSTALL_VAULTED_MAGIC;
+    if (err == ESP_OK) err = esp_flash_write(NULL, &mark, INSTALL_JOURNAL + 4, 4);
+    if (err == ESP_OK) err = esp_flash_read(NULL, &mark, INSTALL_JOURNAL + 4, 4);
+    return err == ESP_OK && mark != INSTALL_VAULTED_MAGIC ? ESP_ERR_INVALID_CRC : err;
+}
+
+/* An app that leaves 0x356000 alone gets the identity back in its usual place. */
+static esp_err_t restore_identity(uint8_t *buf)
+{
+    uint32_t mark;
+    unsigned original, vault;
+    esp_err_t err = esp_flash_read(NULL, &mark, INSTALL_JOURNAL + 4, 4);
+    if (err == ESP_OK) err = identity_level(PASSPORT_ID_START, buf, &original);
+    if (err == ESP_OK) err = identity_level(INSTALL_ID_VAULT_START, buf, &vault);
+    if (err != ESP_OK || vault < 2 || (original == 2 && mark != INSTALL_VAULTED_MAGIC)) return err;
+    return copy_identity(INSTALL_ID_VAULT_START, PASSPORT_ID_START, buf);
+}
+
+static bool writable(const install_layout_t *plan, uint32_t at, uint32_t size)
+{
+    return plan->vault_identity ? install_writable_vaulted(at, size) : install_writable(at, size);
+}
+
+static bool all_ff(const uint8_t *buf, uint32_t size)
+{
+    while (size--) if (*buf++ != 0xff) return false;
+    return true;
+}
+
+static uint32_t clip_lo(uint32_t a, uint32_t b) { return a > b ? a : b; }
+static uint32_t clip_hi(uint32_t a, uint32_t b) { return a < b ? a : b; }
+
+/* Marks partitions with any data in the package; the others may be shrunk. */
+static void note_used_partitions(const uint8_t *table, uint32_t at, uint32_t end, const uint8_t *buf, uint32_t *used)
+{
+    for (unsigned i = 0; i < INSTALL_MAX_PARTS; i++) {
+        const uint8_t *e = table + i * 32;
+        if (e[0] != 0xaa || e[1] != 0x50) break;
+        uint32_t offset = le32(e + 4), size = le32(e + 8);
+        if ((*used & 1u << i) || offset >= 0x1000000u || size > 0x1000000u - offset) continue;
+        uint32_t lo = clip_lo(at, offset), hi = clip_hi(end, offset + size);
+        if (lo < hi && !all_ff(buf + (lo - at), hi - lo)) *used |= 1u << i;
+    }
+}
+
 static esp_err_t open_package(const install_source_t *work, esp_http_client_handle_t *out)
 {
     esp_http_client_config_t config = { .url = work->url, .crt_bundle_attach = esp_crt_bundle_attach,
-                                         .timeout_ms = 15000, .buffer_size = CHUNK };
+                                         .timeout_ms = 15000, .buffer_size = CHUNK_MAX,
+                                         .disable_auto_redirect = true };
     *out = esp_http_client_init(&config);
     if (!*out) return ESP_ERR_NO_MEM;
     esp_err_t err = esp_http_client_open(*out, 0);
@@ -93,14 +216,12 @@ static esp_err_t open_package(const install_source_t *work, esp_http_client_hand
                ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 
-static uint32_t clip_lo(uint32_t a, uint32_t b) { return a > b ? a : b; }
-static uint32_t clip_hi(uint32_t a, uint32_t b) { return a < b ? a : b; }
-
 /* Verify pass (writing=false): package SHA-256, the merged partition table,
  * the ESP image segments/checksum/appended hash, and the real app size.
  * Write pass (writing=true): the same stream, copied into erased regions. */
 static esp_err_t transfer_pass(const install_source_t *work, const install_layout_t *plan, uint8_t *table,
-                               uint32_t *app_bytes, bool writing, uint8_t *buf, install_progress_t progress)
+                               uint32_t *app_bytes, uint32_t *used, bool writing, uint8_t *buf,
+                               uint32_t buf_size, install_progress_t progress)
 {
     esp_http_client_handle_t client = NULL;
     esp_err_t err = open_package(work, &client);
@@ -111,7 +232,7 @@ static esp_err_t transfer_pass(const install_source_t *work, const install_layou
     uint32_t at = 0, last_percent = UINT32_MAX;
     install_stream_t image = { 0 };
     while (err == ESP_OK && at < work->total_size) {
-        uint32_t want = clip_hi(work->total_size - at, CHUNK);
+        uint32_t want = clip_hi(work->total_size - at, buf_size);
         int got = esp_http_client_read(client, (char *)buf, want);
         if (got <= 0 || (unsigned)got > want) { err = ESP_ERR_INVALID_RESPONSE; break; }
         uint32_t end = at + (unsigned)got;
@@ -121,6 +242,7 @@ static esp_err_t transfer_pass(const install_source_t *work, const install_layou
                 uint32_t lo = clip_lo(at, 0x8000), hi = clip_hi(end, 0x8000 + INSTALL_TABLE_SIZE);
                 memcpy(table + (lo - 0x8000), buf + (lo - at), hi - lo);
             }
+            if (work->app_offset && end >= 0x8000 + INSTALL_TABLE_SIZE) note_used_partitions(table, at, end, buf, used);
             if (end > work->app_offset && !image.complete) {
                 uint32_t from = clip_lo(at, work->app_offset);
                 uint32_t pos = from - work->app_offset, last = end - work->app_offset;
@@ -144,8 +266,8 @@ static esp_err_t transfer_pass(const install_source_t *work, const install_layou
                 uint32_t lo = clip_lo(at, part->source), hi = clip_hi(end, part->source + size);
                 if (lo >= hi) continue;
                 uint32_t dest = part->target + (lo - part->source);
-                err = install_writable(dest, hi - lo) ? esp_flash_write(NULL, buf + (lo - at), dest, hi - lo)
-                                                      : ESP_ERR_INVALID_SIZE;
+                if (!writable(plan, dest, hi - lo)) err = ESP_ERR_INVALID_SIZE;
+                else if (!all_ff(buf + (lo - at), hi - lo)) err = esp_flash_write(NULL, buf + (lo - at), dest, hi - lo);
             }
         }
         at = end;
@@ -165,57 +287,91 @@ static esp_err_t transfer_pass(const install_source_t *work, const install_layou
     return err;
 }
 
+/* A raw app has no table. Keep the current one when the app fits its main
+ * partition, otherwise use a plain single-app table. */
+static bool plan_raw_app(uint8_t *table, uint32_t app_bytes, install_layout_t *plan)
+{
+    static const struct { uint8_t type, subtype; uint32_t offset, size; const char *label; } plain[] = {
+        { 1, 2, 0x9000, 0x6000, "nvs" }, { 1, 1, 0xf000, 0x1000, "phy_init" },
+        { 0, 0, APP_OFFSET, INSTALL_APP_LIMIT, "factory" },
+    };
+    bool keep = install_layout_build_for_app(table, APP_OFFSET, app_bytes, 0, plan);
+    if (!keep) {
+        memset(table, 0xff, INSTALL_TABLE_SIZE);
+        for (unsigned i = 0; i < 3; i++) {
+            uint8_t *e = table + i * 32;
+            memset(e, 0, 32);
+            e[0] = 0xaa; e[1] = 0x50; e[2] = plain[i].type; e[3] = plain[i].subtype;
+            for (unsigned b = 0; b < 4; b++) {
+                e[4 + b] = plain[i].offset >> (8 * b);
+                e[8 + b] = plain[i].size >> (8 * b);
+            }
+            memcpy(e + 12, plain[i].label, strlen(plain[i].label));
+        }
+        table[3 * 32] = table[3 * 32 + 1] = 0xeb;
+        if (!install_layout_build_for_app(table, APP_OFFSET, app_bytes, 0, plan)) return false;
+    }
+    install_part_t app = { 0 }, ota = { 0 };
+    for (unsigned i = 0; i < plan->count; i++) {
+        if (plan->parts[i].target == APP_OFFSET && plan->parts[i].type == 0) app = plan->parts[i];
+        if (plan->parts[i].type == 1 && plan->parts[i].subtype == 0) ota = plan->parts[i];
+    }
+    /* The kept table still has its own address for the OTA record. */
+    if (keep && ota.size) ota.target = ota.source;
+    app.source = 0;
+    plan->parts[0] = app; plan->count = 1;
+    if (ota.size) plan->parts[plan->count++] = ota;
+    if (keep) memcpy(plan->table, table, INSTALL_TABLE_SIZE);
+    return keep || table_md5(plan->table, true);
+}
+
 esp_err_t installer_apply(const install_source_t *work, install_progress_t progress)
 {
-    bool merged = work->app_offset == APP_OFFSET;
+    /* Merged images may start their app at any 64 KiB slot, e.g. ota_0 at 0x20000. */
+    bool merged = work->app_offset >= APP_OFFSET && work->app_offset % 0x10000u == 0;
     if (strncmp(work->url, "https://", 8) || (!merged && work->app_offset) ||
         work->total_size <= work->app_offset ||
-        work->total_size > (merged ? 0x800000u : MAX_PUBLIC_APP_SIZE)) return ESP_ERR_INVALID_ARG;
+        work->total_size > (merged ? 0x800000u : INSTALL_APP_LIMIT)) return ESP_ERR_INVALID_ARG;
     install_layout_t *plan = calloc(1, sizeof(*plan));
-    uint8_t *table = malloc(INSTALL_TABLE_SIZE), *buffer = malloc(CHUNK);
+    uint8_t *table = malloc(INSTALL_TABLE_SIZE), *buffer = NULL;
+    uint32_t buf_size = CHUNK_MAX;
+    while (buf_size >= SECTOR && !(buffer = malloc(buf_size))) buf_size /= 2;
     esp_err_t err = ESP_ERR_NO_MEM;
-    uint32_t app_bytes = 0;
+    uint32_t app_bytes = 0, used = 0;
     if (!plan || !table || !buffer) goto done;
 
     /* 1. Verify the whole package without touching Flash. */
-    err = transfer_pass(work, plan, table, &app_bytes, false, buffer, progress);
+    err = transfer_pass(work, plan, table, &app_bytes, &used, false, buffer, buf_size, progress);
     if (err != ESP_OK) goto done;
-    /* A raw app cannot describe new data partitions: retain the current table. */
     if (!merged && (err = esp_flash_read(NULL, table, 0x8000, INSTALL_TABLE_SIZE)) != ESP_OK) goto done;
-    if (!table_md5(table, false) || !install_layout_build(table, plan) || app_bytes > plan->app_size) {
-        err = ESP_ERR_NOT_SUPPORTED; goto done;
-    }
-    if (!merged) {
-        install_part_t app = { 0 }, ota = { 0 };
-        for (unsigned i = 0; i < plan->count; i++) {
-            if (plan->parts[i].target == APP_OFFSET && plan->parts[i].type == 0) app = plan->parts[i];
-            if (plan->parts[i].type == 1 && plan->parts[i].subtype == 0) ota = plan->parts[i];
-        }
-        app.source = 0;
-        plan->parts[0] = app; plan->count = 1;
-        if (ota.size) plan->parts[plan->count++] = ota;
-        memcpy(plan->table, table, INSTALL_TABLE_SIZE);
-    } else if (!table_md5(plan->table, true)) { err = ESP_ERR_INVALID_CRC; goto done; }
+    bool planned = table_md5(table, false) &&
+        (merged ? install_layout_build_for_app_ex(table, work->app_offset, app_bytes, work->total_size, used, true, plan) &&
+                  table_md5(plan->table, true)
+                : plan_raw_app(table, app_bytes, plan));
+    if (!planned || app_bytes > plan->app_size) { err = ESP_ERR_NOT_SUPPORTED; goto done; }
 
-    /* 2. Journal, then erase only what is needed: the app's real size (not
-     * the whole partition) and every other target partition in full. */
+    /* 2. Journal, save the identity if the app will cover it, then erase only
+     * what is needed: the app's real size and the other targets in full. */
     err = begin_install();
+    if (err == ESP_OK && plan->vault_identity) err = vault_identity(buffer);
     for (unsigned i = 0; err == ESP_OK && i < plan->count; i++) {
         const install_part_t *part = &plan->parts[i];
+        if (part->preserve) continue;
         uint32_t bytes = part->target == APP_OFFSET ? (app_bytes + 0xfffu) & ~0xfffu : part->size;
         ESP_LOGI(TAG, "erase %s at 0x%lx size 0x%lx", part->label, (unsigned long)part->target, (unsigned long)bytes);
-        err = install_writable(part->target, bytes) ? esp_flash_erase_region(NULL, part->target, bytes)
-                                                     : ESP_ERR_INVALID_SIZE;
+        err = writable(plan, part->target, bytes) ? esp_flash_erase_region(NULL, part->target, bytes)
+                                                  : ESP_ERR_INVALID_SIZE;
     }
 
     /* 3. Download again and write; the SHA-256 is checked once more. */
-    if (err == ESP_OK) err = transfer_pass(work, plan, table, &app_bytes, true, buffer, progress);
+    if (err == ESP_OK) err = transfer_pass(work, plan, table, &app_bytes, NULL, true, buffer, buf_size, progress);
     if (err == ESP_OK) {
         esp_partition_pos_t pos = { .offset = APP_OFFSET, .size = plan->app_size };
         esp_image_metadata_t metadata = { 0 };
         err = esp_image_verify(ESP_IMAGE_VERIFY, &pos, &metadata);
     }
-    /* 4. Commit the table only after both checks pass, then clear the journal. */
+    if (err == ESP_OK && !plan->vault_identity) err = restore_identity(buffer);
+    /* 4. Commit the table only after every check passes, then clear the journal. */
     if (err == ESP_OK) {
         err = esp_flash_erase_region(NULL, 0x8000, 0x1000);
         if (err == ESP_OK) err = esp_flash_write(NULL, plan->table, 0x8000, INSTALL_TABLE_SIZE);
