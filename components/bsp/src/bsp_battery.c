@@ -23,33 +23,38 @@ static const char *TAG = "bsp_batt";
 #define CW_UPDATE_FLAG    0x80
 #define CW_PROFILE_SIZE   80
 
-static const uint8_t s_battery_profile[CW_PROFILE_SIZE] = {
-    0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xAD, 0xC7, 0xC8, 0xCA, 0xBD, 0xB1, 0xC1, 0x94,
-    0x88, 0xD1, 0xBD, 0x97, 0x88, 0x66, 0x56, 0x4A,
-    0x3F, 0x33, 0x26, 0x5C, 0x37, 0xD1, 0x27, 0xD8,
-    0xCC, 0xB7, 0xCF, 0xB3, 0xB2, 0xAE, 0xA6, 0x9E,
-    0x99, 0x97, 0x9B, 0x86, 0x47, 0x1E, 0x17, 0x26,
-    0x49, 0x96, 0xD9, 0xE1, 0xDD, 0xDC, 0xD4, 0x59,
-    0x00, 0x00, 0x90, 0x02, 0x00, 0x00, 0x00, 0x00,
+// Wanli New Energy 500 mAh, profile2 / XIL40X / 2026-10-20.
+// Exact vendor bytes: assets/battery/wanli-500mah-profile2-xil40x-20261020.txt.
+// Infer the array length so the assertion also catches missing initializer bytes.
+static const uint8_t s_battery_profile[] = {
+    0x5A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xAF, 0xCA, 0xCA, 0xC0, 0xB4, 0xA8, 0xCB, 0xAA,
+    0x9F, 0xCF, 0xB5, 0x8A, 0x70, 0x56, 0x4B, 0x40,
+    0x34, 0x2B, 0x22, 0x55, 0x41, 0xD2, 0x30, 0xD7,
+    0xC9, 0xBE, 0xAE, 0xC8, 0xAE, 0x97, 0x9D, 0x98,
+    0x94, 0x9F, 0xB6, 0x89, 0x73, 0x65, 0x57, 0x49,
+    0x3D, 0x50, 0x74, 0x87, 0xA3, 0x9B, 0x5E, 0x38,
+    0x00, 0x00, 0xAB, 0x02, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5C,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xB7,
 };
 
 _Static_assert(sizeof(s_battery_profile) == CW_PROFILE_SIZE,
                "CW2017 battery profile must contain exactly 80 bytes");
 
 static i2c_master_dev_handle_t s_dev;
+// 就绪标志:就绪等待超时(软降级)后保持为假,重试 init 只重跑等待段。
+static bool s_ready;
 
-static int cw_read(uint8_t reg, uint8_t *buf, size_t n) {
-    if (!s_dev) return -1;
-    return i2c_master_transmit_receive(s_dev, &reg, 1, buf, n, 100) == ESP_OK ? 0 : -1;
+static esp_err_t cw_read(uint8_t reg, uint8_t *buf, size_t n) {
+    if (!s_dev) return ESP_ERR_INVALID_STATE;
+    return i2c_master_transmit_receive(s_dev, &reg, 1, buf, n, 100);
 }
 
-static int cw_write(uint8_t reg, uint8_t val) {
-    if (!s_dev) return -1;
+static esp_err_t cw_write(uint8_t reg, uint8_t val) {
+    if (!s_dev) return ESP_ERR_INVALID_STATE;
     uint8_t b[2] = { reg, val };
-    return i2c_master_transmit(s_dev, b, 2, 100) == ESP_OK ? 0 : -1;
+    return i2c_master_transmit(s_dev, b, 2, 100);
 }
 
 // CONFIG 的低 4 bit 为保留位。复位、睡眠和激活均按芯片规定的时序切换。
@@ -112,20 +117,29 @@ static int cw_update_profile(void) {
     return cw_enter_active();
 }
 
-// 首次计算期间 SOC 可能暂时大于 100；最多等待 5 秒再判定初始化失败。
+// 首次计算期间 SOC 可能暂时大于 100；冷启动（深睡唤醒/久置断电后）SOC 与电压
+// 可能同时读到 0——供电中的板上 0 mV 物理不可能，低于 2500 mV 也带不动 3.3V
+// 供电链路，一律视为尚未就绪，在等待窗口内继续轮询。
+#define CW_MV_MIN_PLAUSIBLE 2500
+
 static int cw_wait_soc_ready(void) {
     for (int retry = 0; retry < 50; retry++) {
         uint8_t soc = 0;
         vTaskDelay(pdMS_TO_TICKS(100));
-        if (cw_read(CW_REG_SOC_H, &soc, 1) == 0 && soc <= 100) return 0;
+        if (cw_read(CW_REG_SOC_H, &soc, 1) == 0 && soc <= 100 &&
+            bsp_battery_mv() >= CW_MV_MIN_PLAUSIBLE) return 0;
     }
     return -1;
 }
 
 esp_err_t bsp_battery_init(void) {
-    if (s_dev) return ESP_OK;
+    if (s_ready) return ESP_OK;
 
-    esp_err_t e = bsp_i2c_init();
+    // 一次性探测(总线/句柄/VERSION/profile)只在无句柄时执行;软降级后的
+    // 重试直接进入 profile 校验与就绪等待。
+    esp_err_t e = ESP_OK;
+    if (!s_dev) {
+    e = bsp_i2c_init();
     if (e != ESP_OK) return e;
 
     i2c_device_config_t dc = {
@@ -145,6 +159,7 @@ esp_err_t bsp_battery_init(void) {
         return ESP_ERR_NOT_FOUND;
     }
     ESP_LOGI(TAG, "检测到 CW2017 VERSION=0x%02X", ver);
+    }  // !s_dev 探测段结束
 
     bool profile_matches = false;
     if (cw_profile_matches(&profile_matches) != 0) {
@@ -154,7 +169,7 @@ esp_err_t bsp_battery_init(void) {
     }
 
     if (!profile_matches) {
-        ESP_LOGI(TAG, "写入优特利 520mAh 自定义 profile");
+        ESP_LOGI(TAG, "写入万锂新能源 500mAh profile2 XIL40X 20261020");
         if (cw_update_profile() != 0) {
             ESP_LOGE(TAG, "自定义 profile 写入失败");
             e = ESP_FAIL;
@@ -170,21 +185,51 @@ esp_err_t bsp_battery_init(void) {
             e = ESP_FAIL;
             goto fail;
         }
-        ESP_LOGI(TAG, "优特利 520mAh profile 已匹配");
+        ESP_LOGI(TAG, "万锂新能源 500mAh profile2 XIL40X 20261020 已匹配");
     }
 
     if (cw_wait_soc_ready() != 0) {
-        ESP_LOGE(TAG, "等待首次 SOC 计算超时");
-        e = ESP_ERR_TIMEOUT;
-        goto fail;
+        // 软降级:句柄保留、s_ready 仍为假。soc()/mv() 照常读芯片当前值
+        // (插着 USB 唤醒时重算可能整段超时、读数被充电路径带偏是已知现象,
+        // 应用层的周期刷新会在电量计追上来后自愈);重试 init 只重跑等待。
+        ESP_LOGE(TAG, "等待首次 SOC 计算超时(软降级,运行期读数继续可用)");
+        return ESP_ERR_TIMEOUT;
     }
+    s_ready = true;
 
+    ESP_LOGI(TAG, "CW2017 ready: SOC=%d%%, voltage=%d mV",
+             bsp_battery_soc(), bsp_battery_mv());
     return ESP_OK;
 
 fail:
     i2c_master_bus_rm_device(s_dev);
     s_dev = NULL;
     return e;
+}
+
+esp_err_t bsp_battery_sleep(void) {
+    if (!s_dev) return ESP_OK;
+
+    for (unsigned attempt = 1; attempt <= 2; attempt++) {
+        uint8_t actual = 0;
+        esp_err_t write_error = cw_write(CW_REG_CONFIG, CW_CONFIG_SLEEP);
+        vTaskDelay(pdMS_TO_TICKS(5));
+        esp_err_t read_error = cw_read(CW_REG_CONFIG, &actual, 1);
+        if (write_error == ESP_OK && read_error == ESP_OK &&
+            actual == CW_CONFIG_SLEEP) {
+            ESP_LOGI(TAG, "CW2017 已进入休眠并通过寄存器校验");
+            return ESP_OK;
+        }
+
+        ESP_LOGW(TAG, "CW2017 休眠失败 attempt=%u write=%s(0x%x) "
+                      "read=%s(0x%x) actual=0x%02X",
+                 attempt, esp_err_to_name(write_error), (unsigned)write_error,
+                 esp_err_to_name(read_error), (unsigned)read_error, actual);
+        if (attempt < 2) vTaskDelay(pdMS_TO_TICKS(5));
+    }
+
+    ESP_LOGE(TAG, "CW2017 连续两次未能进入休眠");
+    return ESP_FAIL;
 }
 
 int bsp_battery_soc(void) {

@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 从上游 `FoloToy/ai-passport` 同步根目录 BSP CW2017 电池驱动（`components/bsp/src/bsp_battery.c`）与硬件文档：将旧的优特利 520 mAh 参数替换为万锂新能源 500 mAh `profile2 / XIL40X / 2026-10-20` 官方 80 字节曲线（`assets/battery/wanli-500mah-profile2-xil40x-20261020.txt`），并同步冷启动异常读数过滤与软降级自愈逻辑。
+
 - 安装器屏幕字形由霞鹜文楷 Medium 切换为思源黑体简体中文 Medium（`SourceHanSansSC-Medium.otf`，OFL 1.1，`recovery/main/SourceHanSansSC-v2.005-OFL.txt`），与 FORCE'26 固件字体保持一致，并优化基线与字符宽度，保证中英文界面文案零裁切。
 
 - 安装器首屏由三个码减为两个：微信小程序码，以及安卓和 iPhone 共用的 App 下载码，指向 `https://ai-passport.folotoy.cn/get-app/`。以后安卓发新版，或 iOS 从 TestFlight 换到 App Store，只需更新官网，不用再更新安装器。
