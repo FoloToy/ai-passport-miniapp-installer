@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "passport_fonts.h"
 
 #define UI_SKY        0x1689E8
 #define UI_SKY_DARK   0x0872C9

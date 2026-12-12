@@ -126,7 +126,7 @@ void demo_low_power_enter(void)
         s_mode_cards[i] = ui_pixel_panel_create(panel, 7, 56 + i * 54,
                                                  176, 42, UI_PAPER);
         lv_obj_t *label = lv_label_create(s_mode_cards[i]);
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_font(label, &p_font_14, 0);
         lv_obj_set_style_text_color(label, lv_color_hex(UI_INK), 0);
         lv_label_set_text(label, MODE_NAMES[i]);
         lv_obj_center(label);

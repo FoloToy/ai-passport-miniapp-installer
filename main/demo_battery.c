@@ -29,7 +29,7 @@ void demo_battery_enter(void) {
     lv_obj_t *panel = ui_pixel_panel_create(s_scr, 24, 67, 192, 157, UI_YELLOW);
 
     s_soc = lv_label_create(panel);
-    lv_obj_set_style_text_font(s_soc, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(s_soc, &p_font_20, 0);
     lv_obj_set_style_text_color(s_soc, lv_color_hex(UI_INK), 0);
     lv_obj_align(s_soc, LV_ALIGN_TOP_MID, 0, 18);
     lv_label_set_text(s_soc, "-- %");

@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Switched the root demo application's LVGL UI fonts (`main/p_font_14.c`, `main/p_font_20.c`) to Source Han Sans SC Medium (OFL 1.1), aligning typography with the wireless installer screen.
+
 - Synced the root BSP CW2017 battery driver (`components/bsp/src/bsp_battery.c`) and hardware docs from upstream `FoloToy/ai-passport`: replaced the legacy 520 mAh profile with the official Wanli New Energy 500 mAh `profile2 / XIL40X / 2026-10-20` 80-byte profile (`assets/battery/wanli-500mah-profile2-xil40x-20261020.txt`), including cold-start implausible-reading filtering and soft-degrade recovery.
 
 - Switched the installer screen glyphs from LXGW WenKai Medium to Source Han Sans SC Medium (`SourceHanSansSC-Medium.otf`, OFL 1.1, `recovery/main/SourceHanSansSC-v2.005-OFL.txt`), matching the FORCE'26 firmware font and aligning baseline/widths for zero clipping across all CJK and ASCII UI labels.

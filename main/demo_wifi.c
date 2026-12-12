@@ -189,7 +189,7 @@ void demo_wifi_enter(void)
 
     s_results = lv_label_create(panel);
     lv_obj_set_width(s_results, 190);
-    lv_obj_set_style_text_font(s_results, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(s_results, &p_font_14, 0);
     lv_obj_set_style_text_color(s_results, lv_color_hex(UI_INK), 0);
     lv_obj_align(s_results, LV_ALIGN_TOP_LEFT, 2, 35);
     lv_label_set_text(s_results, "RSSI  SSID  CHANNEL");
