@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 安装器屏幕字形由霞鹜文楷 Medium 切换为思源黑体简体中文 Medium（`SourceHanSansSC-Medium.otf`，OFL 1.1，`recovery/main/SourceHanSansSC-v2.005-OFL.txt`），与 FORCE'26 固件字体保持一致，并优化基线与字符宽度，保证中英文界面文案零裁切。
+
 - 安装器首屏由三个码减为两个：微信小程序码，以及安卓和 iPhone 共用的 App 下载码，指向 `https://ai-passport.folotoy.cn/get-app/`。以后安卓发新版，或 iOS 从 TestFlight 换到 App Store，只需更新官网，不用再更新安装器。
 
 - 安装器支持最大 6.64 MiB 的玩法（此前手机端会限制在 3.27 MiB）。安装大玩法前，先把设备身份从 `0x356000` 搬到 `0x6B4000` 的保管区并校验，装小玩法时自动搬回；任何时刻断电都至少保留一份完好的身份。同时支持不从 `0x10000` 开始的应用，并会缩小空的资源分区以便放下。上报 Recovery 4.1 和能力标志 `0x10`/`0x20`。下载时优先 Wi-Fi 并加大 TCP 窗口。移植自默认固件的 Recovery，安装器为 890,016 字节。

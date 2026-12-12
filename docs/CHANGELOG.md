@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Switched the installer screen glyphs from LXGW WenKai Medium to Source Han Sans SC Medium (`SourceHanSansSC-Medium.otf`, OFL 1.1, `recovery/main/SourceHanSansSC-v2.005-OFL.txt`), matching the FORCE'26 firmware font and aligning baseline/widths for zero clipping across all CJK and ASCII UI labels.
+
 - The installer's first screen now has two codes instead of three: the WeChat mini program code, and one App download code for both Android and iPhone that opens `https://ai-passport.folotoy.cn/get-app/`. Store links (the APK version, TestFlight or the App Store) now change on the website without updating the installer.
 
 - The installer now accepts plays up to 6.64 MiB (phones previously limited it to 3.27 MiB). It moves the device identity from `0x356000` to a verified vault at `0x6B4000` before installing a large play and puts it back for a small one; a power loss at any point keeps one good copy. It also accepts apps that start outside `0x10000` and shrinks empty resource partitions to fit. Reports Recovery 4.1 and capability flags `0x10`/`0x20`. Downloads favour Wi-Fi with a larger TCP window. Ported from the default firmware's Recovery; the image is 890,016 bytes.
