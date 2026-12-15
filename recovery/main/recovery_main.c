@@ -29,13 +29,14 @@ static const char *TAG = "ble_recovery";
 static char s_device_name[13];
 
 #define RECOVERY_PROTOCOL_VERSION 4
-#define RECOVERY_VERSION          0x0401
+#define RECOVERY_VERSION          0x0402
 #define INFO_FLAG_IDENTITY_OK      0x01
 #define INFO_FLAG_LAYOUT_OK        0x02
 #define INFO_FLAG_PROTECTED        0x04
 #define INFO_FLAG_VERIFIED         0x08
 #define INFO_FLAG_ID_VAULT         0x10 /* apps up to 6.64 MiB, identity moved to 0x6B4000 */
 #define INFO_FLAG_RELOCATOR_V2     0x20 /* moves apps and resources from any community layout */
+#define INFO_FLAG_SINGLE_PASS      0x40 /* single-pass streaming install (Plan A + optional type 3 hints) */
 
 #define APP_OFFSET             0x10000
 #define NETCFG_OFFSET          0x6BC000
@@ -108,7 +109,7 @@ static volatile uint32_t s_received;
 static volatile uint32_t s_total;
 static bool s_layout_valid;
 static uint32_t s_flash_size = FLASH_SIZE;
-static uint8_t s_transfer[INSTALL_URL_MAX + 40];
+static uint8_t s_transfer[INSTALL_URL_MAX + 52];
 static uint16_t s_transfer_len;
 static uint16_t s_transfer_received;
 static uint8_t s_transfer_type;
@@ -246,7 +247,7 @@ static void restart_task(void *arg)
 static int begin_transfer(const uint8_t *data, uint16_t length)
 {
     if (!s_layout_valid) return BLE_ATT_ERR_UNLIKELY;
-    if (length != 4 || (data[1] != 1 && data[1] != 2)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (length != 4 || (data[1] != 1 && data[1] != 2 && data[1] != 3)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     uint16_t size = read_le16(data + 2);
     if (!size || size > sizeof(s_transfer)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     s_transfer_type = data[1];
@@ -288,6 +289,21 @@ static int commit_transfer(void)
             url[url_len] = '\0';
             err = wifi_install_download(url, read_le32(s_transfer + 4),
                                         s_transfer + 8, read_le32(s_transfer));
+            if (err == ESP_OK) { s_state = OTA_DOWNLOADING; s_received = 0; s_total = 100; notify_status(); }
+        }
+    } else if (s_transfer_type == 3 && s_transfer_len > 52) {
+        size_t url_len = s_transfer_len - 52;
+        uint32_t hint_flags = read_le32(s_transfer + 48);
+        if (url_len <= INSTALL_URL_MAX &&
+            (hint_flags & ~(INSTALL_HINT_APP_BYTES | INSTALL_HINT_NON_FF_MASK)) == 0) {
+            char url[INSTALL_URL_MAX + 1];
+            memcpy(url, s_transfer + 52, url_len);
+            url[url_len] = '\0';
+            err = wifi_install_download_ex(url, read_le32(s_transfer + 4),
+                                           s_transfer + 8, read_le32(s_transfer),
+                                           read_le32(s_transfer + 40),
+                                           read_le32(s_transfer + 44),
+                                           hint_flags);
             if (err == ESP_OK) { s_state = OTA_DOWNLOADING; s_received = 0; s_total = 100; notify_status(); }
         }
     }
@@ -361,7 +377,7 @@ static int info_access(uint16_t conn_handle, uint16_t attr_handle,
         .flags = INFO_FLAG_PROTECTED |
                  INFO_FLAG_IDENTITY_OK |
                  (s_layout_valid ? INFO_FLAG_LAYOUT_OK : 0) |
-                 INFO_FLAG_VERIFIED | INFO_FLAG_ID_VAULT | INFO_FLAG_RELOCATOR_V2,
+                 INFO_FLAG_VERIFIED | INFO_FLAG_ID_VAULT | INFO_FLAG_RELOCATOR_V2 | INFO_FLAG_SINGLE_PASS,
         .recovery_version = RECOVERY_VERSION,
         .flash_size = s_flash_size,
         .netcfg_offset = NETCFG_OFFSET,
