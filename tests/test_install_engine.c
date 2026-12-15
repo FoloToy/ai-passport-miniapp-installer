@@ -19,13 +19,13 @@
 
 static uint8_t flash[0x800000], source[0x800000], identity[ID_SIZE];
 static uint32_t length;
-static unsigned erases, restarts;
+static unsigned opens, erases, restarts;
 static long cut; /* sectors erased / writes left before power is lost; <0 never */
 static jmp_buf power_lost;
 struct fake_stream { uint32_t pos; } stream;
 
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *c)
-{ assert(c->disable_auto_redirect); stream.pos = 0; return &stream; }
+{ assert(c->disable_auto_redirect); opens++; stream.pos = 0; return &stream; }
 esp_err_t esp_http_client_open(esp_http_client_handle_t c, int n) { (void)c; (void)n; return ESP_OK; }
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t c) { (void)c; return length; }
 int esp_http_client_get_status_code(esp_http_client_handle_t c) { (void)c; return 200; }
@@ -118,13 +118,25 @@ static uint32_t merged(const row_t *rows, unsigned n, uint32_t app_offset, uint3
 }
 static unsigned last_percent;
 static void progress(unsigned p) { assert(p >= last_percent && p <= 99); last_percent = p; }
-static esp_err_t install(uint32_t app_offset)
+static esp_err_t install_ex(uint32_t app_offset, uint32_t hint_app, uint32_t hint_mask, uint32_t hint_flags)
 {
     uint8_t hash[32]; mbedtls_sha256_context c;
     mbedtls_sha256_starts(&c, 0); mbedtls_sha256_update(&c, source, length); mbedtls_sha256_finish(&c, hash);
-    install_source_t job = { "https://fixture.local/play", hash, length, app_offset };
-    last_percent = erases = 0;
+    install_source_t job = {
+        .url = "https://fixture.local/play",
+        .sha256 = hash,
+        .total_size = length,
+        .app_offset = app_offset,
+        .hint_app_bytes = hint_app,
+        .hint_non_ff_mask = hint_mask,
+        .hint_flags = hint_flags,
+    };
+    opens = last_percent = erases = 0;
     return installer_apply(&job, progress);
+}
+static esp_err_t install(uint32_t app_offset)
+{
+    return install_ex(app_offset, 0, 0, 0);
 }
 static void check_installed(uint32_t app_offset, uint32_t size, bool vaulted)
 {
@@ -148,45 +160,63 @@ static void check_installed(uint32_t app_offset, uint32_t size, bool vaulted)
 int main(void)
 {
     cut = -1;
-    /* A 6.2 MiB play on a shipped 3 MiB layout, then back to a small one. */
+    /* A 6.2 MiB play on a shipped 3 MiB layout, then back to a small one (all single-pass). */
     for (unsigned page = 0; page < 4; page++) {
         shipped_device(page);
         uint32_t size = merged(BIG, 3, 0x10000, 0x630000);
-        assert(install(0x10000) == ESP_OK); check_installed(0x10000, size, true);
+        assert(install(0x10000) == ESP_OK && opens == 1); check_installed(0x10000, size, true);
         size = merged(BIG, 3, 0x10000, 0x400000); /* large over large keeps the vault */
-        assert(install(0x10000) == ESP_OK); check_installed(0x10000, size, true);
+        assert(install(0x10000) == ESP_OK && opens == 1); check_installed(0x10000, size, true);
         size = merged(SHIPPED, 7, 0x10000, 0x20000);
-        assert(install(0x10000) == ESP_OK); check_installed(0x10000, size, false);
+        assert(install(0x10000) == ESP_OK && opens == 1); check_installed(0x10000, size, false);
     }
     /* A large app's own bytes that look like an identity never replace the vault. */
-    shipped_device(0); merged(BIG, 3, 0x10000, 0x400000); assert(install(0x10000) == ESP_OK);
+    shipped_device(0); merged(BIG, 3, 0x10000, 0x400000); assert(install(0x10000) == ESP_OK && opens == 1);
     memcpy(flash + ID, identity, ID_SIZE); flash[ID + 2000] ^= 1;
     uint32_t size = merged(BIG, 3, 0x10000, 0x410000);
-    assert(install(0x10000) == ESP_OK); check_installed(0x10000, size, true);
+    assert(install(0x10000) == ESP_OK && opens == 1); check_installed(0x10000, size, true);
 
-    /* The exact limit fits; one sector more is refused before any erase. */
+    /* The exact limit fits in 1 pass; one sector more is refused before any erase. */
     shipped_device(0); size = merged(BIG, 3, 0x10000, INSTALL_APP_LIMIT - 48);
-    assert(size == INSTALL_APP_LIMIT && install(0x10000) == ESP_OK); check_installed(0x10000, size, true);
+    assert(size == INSTALL_APP_LIMIT && install(0x10000) == ESP_OK && opens == 1); check_installed(0x10000, size, true);
     shipped_device(0); merged(BIG, 3, 0x10000, INSTALL_APP_LIMIT);
     assert(install(0x10000) != ESP_OK && !erases);
 
-    /* Apps outside 0x10000 are moved. */
+    /* Apps outside 0x10000 are moved in 1 pass. */
     static const row_t OTA[] = {
         { 1, 2, 0x9000, 0x4000, "nvs" }, { 1, 0, 0xd000, 0x2000, "otadata" }, { 1, 1, 0xf000, 0x1000, "phy_init" },
         { 0, 0x10, 0x20000, 0x3f0000, "ota_0" }, { 0, 0x11, 0x410000, 0x3f0000, "ota_1" },
     };
     shipped_device(0); size = merged(OTA, 5, 0x20000, 0x3ea000);
-    assert(install(0x20000) == ESP_OK); check_installed(0x20000, size, true);
+    assert(install(0x20000) == ESP_OK && opens == 1); check_installed(0x20000, size, true);
 
-    /* Raw apps: small keeps the table, large gets a plain one. */
+    /* Raw apps: small keeps the table, large gets a plain one — all 1 pass. */
     uint8_t before[INSTALL_TABLE_SIZE];
     shipped_device(0); memcpy(before, flash + 0x8000, sizeof(before));
     memset(source, 0xff, sizeof(source)); size = length = put_app(source, 0x20000);
-    assert(install(0) == ESP_OK); check_installed(0, size, false); assert(!memcmp(before, flash + 0x8000, sizeof(before)));
+    assert(install(0) == ESP_OK && opens == 1); check_installed(0, size, false); assert(!memcmp(before, flash + 0x8000, sizeof(before)));
     size = length = put_app(source, 0x330000); /* above 3 MiB, below the identity */
-    assert(install(0) == ESP_OK); check_installed(0, size, false);
+    assert(install(0) == ESP_OK && opens == 1); check_installed(0, size, false);
     shipped_device(0); size = length = put_app(source, 0x500000);
-    assert(install(0) == ESP_OK); check_installed(0, size, true);
+    assert(install(0) == ESP_OK && opens == 1); check_installed(0, size, true);
+
+    /* 8 MiB padded dump with empty 5.94 MiB FAT partition:
+     * Plan A falls back cleanly to 2 passes; Plan B hints complete in 1 pass; forged hints are rejected. */
+    static const row_t PADDED_FAT[] = {
+        { 1, 2, 0x9000, 0x6000, "nvs" }, { 1, 1, 0xf000, 0x1000, "phy_init" },
+        { 0, 0, 0x10000, 0x200000, "factory" }, { 1, 0x81, 0x210000, 0x5f0000, "music" },
+    };
+    memset(source, 0xff, sizeof(source)); put_table(source + 0x8000, PADDED_FAT, 4);
+    size = put_app(source + 0x10000, 0x20000); length = 0x800000;
+    shipped_device(0);
+    assert(install(0x10000) == ESP_OK && opens == 2); check_installed(0x10000, size, false);
+    shipped_device(0);
+    assert(install_ex(0x10000, size, 1u << 2, INSTALL_HINT_APP_BYTES | INSTALL_HINT_NON_FF_MASK) == ESP_OK && opens == 1);
+    check_installed(0x10000, size, false);
+    source[0x210000] = 0x55;
+    shipped_device(0); memcpy(before, flash + 0x8000, sizeof(before));
+    assert(install_ex(0x10000, size, 1u << 2, INSTALL_HINT_APP_BYTES | INSTALL_HINT_NON_FF_MASK) == ESP_ERR_INVALID_ARG && opens == 1);
+    assert(!memcmp(before, flash + 0x8000, sizeof(before)) && flash[INSTALL_JOURNAL] != 0xff);
 
     /* Cut power at every step around the vault and the identity, and at samples
      * elsewhere; then retry with a large or a small play. */

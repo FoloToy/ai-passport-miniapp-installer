@@ -28,6 +28,9 @@ typedef struct {
     uint8_t sha256[32];
     uint32_t total_size;
     uint32_t app_offset;
+    uint32_t hint_app_bytes;
+    uint32_t hint_non_ff_mask;
+    uint32_t hint_flags;
 } work_t;
 
 static QueueHandle_t s_work_queue;
@@ -128,8 +131,15 @@ static void report_progress(unsigned percent)
 static esp_err_t download_application(const work_t *work)
 {
     if (!wifi_install_connected()) return ESP_ERR_INVALID_STATE;
-    const install_source_t source = { .url = work->url, .sha256 = work->sha256,
-                                      .total_size = work->total_size, .app_offset = work->app_offset };
+    const install_source_t source = {
+        .url = work->url,
+        .sha256 = work->sha256,
+        .total_size = work->total_size,
+        .app_offset = work->app_offset,
+        .hint_app_bytes = work->hint_app_bytes,
+        .hint_non_ff_mask = work->hint_non_ff_mask,
+        .hint_flags = work->hint_flags,
+    };
     /* The phone waits 10 minutes: favour Wi-Fi over BLE while downloading. */
     (void)esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
     (void)esp_wifi_set_ps(WIFI_PS_NONE);
@@ -230,15 +240,30 @@ esp_err_t wifi_install_connect(const char *ssid, const char *password)
     return enqueue(&work);
 }
 
-esp_err_t wifi_install_download(const char *url, uint32_t total_size,
-                                const uint8_t sha256[32], uint32_t app_offset)
+esp_err_t wifi_install_download_ex(const char *url, uint32_t total_size,
+                                   const uint8_t sha256[32], uint32_t app_offset,
+                                   uint32_t hint_app_bytes, uint32_t hint_non_ff_mask,
+                                   uint32_t hint_flags)
 {
     if (!url || strlen(url) > INSTALL_URL_MAX || !sha256) return ESP_ERR_INVALID_ARG;
-    work_t work = { .kind = WORK_DOWNLOAD, .total_size = total_size, .app_offset = app_offset };
+    work_t work = {
+        .kind = WORK_DOWNLOAD,
+        .total_size = total_size,
+        .app_offset = app_offset,
+        .hint_app_bytes = hint_app_bytes,
+        .hint_non_ff_mask = hint_non_ff_mask,
+        .hint_flags = hint_flags,
+    };
     strcpy(work.url, url);
     memcpy(work.sha256, sha256, 32);
     if (!s_wifi_ready || !wifi_install_reserve()) return ESP_ERR_INVALID_STATE;
     if (xQueueSend(s_work_queue, &work, 0) == pdTRUE) return ESP_OK;
     atomic_store(&s_install_busy, false);
     return ESP_ERR_TIMEOUT;
+}
+
+esp_err_t wifi_install_download(const char *url, uint32_t total_size,
+                                const uint8_t sha256[32], uint32_t app_offset)
+{
+    return wifi_install_download_ex(url, total_size, sha256, app_offset, 0, 0, 0);
 }

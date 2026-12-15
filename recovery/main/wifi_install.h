@@ -25,6 +25,10 @@ esp_err_t wifi_install_scan(void);
 esp_err_t wifi_install_connect(const char *ssid, const char *password);
 esp_err_t wifi_install_download(const char *url, uint32_t total_size,
                                 const uint8_t sha256[32], uint32_t app_offset);
+esp_err_t wifi_install_download_ex(const char *url, uint32_t total_size,
+                                   const uint8_t sha256[32], uint32_t app_offset,
+                                   uint32_t hint_app_bytes, uint32_t hint_non_ff_mask,
+                                   uint32_t hint_flags);
 bool wifi_install_connected(void);
 /* Claims the installer for one download or a reboot; false while one is running. */
 bool wifi_install_reserve(void);
