@@ -180,7 +180,7 @@ void installer_band(const installer_screen_t *s, int y, int height, uint16_t *pi
                                           "正在安装", "安装完成", "Wi-Fi 未连接", "安装未完成", "玩法不兼容" };
     bool writing = s->status == I_TRANSFER || s->status == I_DONE;
     rect(&b, 14, 64, 212, 36, SURFACE);
-    label(&b, -1, 70, s->status == I_TRANSFER && s->percent < 40 ? "正在校验玩法" : states[s->status], ACCENT);
+    label(&b, -1, 70, states[s->status], ACCENT);
     if (writing) {
         char value[10];
         snprintf(value, sizeof value, "%u%%", s->percent);
