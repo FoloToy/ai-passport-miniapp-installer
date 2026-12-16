@@ -11,14 +11,19 @@
 #include "esp_system.h"
 #include "mbedtls/md5.h"
 #include "mbedtls/sha256.h"
+#include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 
 #define APP_OFFSET 0x10000u
 #define SECTOR 4096u
 #define ERASE_BLOCK 0x10000u
-#define CHUNK_MAX 16384u
+#define CHUNK_MAX 4096u
 
 static const char *TAG = "install_engine";
 
@@ -321,25 +326,44 @@ static esp_err_t erase_non_app_parts(const install_layout_t *plan, uint32_t know
     return ESP_OK;
 }
 
-static esp_err_t ensure_app_erased_to(const install_layout_t *plan, uint32_t need_end, uint32_t *app_erased_end)
+static int read_http_chunk(esp_http_client_handle_t client, uint8_t *buf, uint32_t want)
 {
-    uint32_t app_limit_end = APP_OFFSET + (plan->app_size & ~0xfffu);
-    if (need_end > app_limit_end) return ESP_ERR_INVALID_SIZE;
-    while (*app_erased_end < need_end) {
-        uint32_t rem = app_limit_end - *app_erased_end;
+#ifdef ESP_PLATFORM
+    for (unsigned attempt = 0; attempt < 3; attempt++) {
+        errno = 0;
+        int got = esp_http_client_read(client, (char *)buf, (int)want);
+        if (got > 0) return got;
+        if (got == -ESP_ERR_HTTP_EAGAIN || (got == 0 && (errno == EAGAIN || errno == EWOULDBLOCK))) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
+        return got;
+    }
+    return 0;
+#else
+    return esp_http_client_read(client, (char *)buf, (int)want);
+#endif
+}
+
+static esp_err_t ensure_part_erased_to(const install_layout_t *plan, const install_part_t *part,
+                                       uint32_t need_end, uint32_t *erased_end)
+{
+    uint32_t part_end = part->target + (part->size & ~0xfffu);
+    if (need_end > part_end) return ESP_ERR_INVALID_SIZE;
+    while (*erased_end < need_end) {
+        uint32_t rem = part_end - *erased_end;
         uint32_t step = (rem > ERASE_BLOCK ? ERASE_BLOCK : rem) & ~0xfffu;
-        if (!step || !writable(plan, *app_erased_end, step)) return ESP_ERR_INVALID_SIZE;
-        esp_err_t err = esp_flash_erase_region(NULL, *app_erased_end, step);
+        if (!step || !writable(plan, *erased_end, step)) return ESP_ERR_INVALID_SIZE;
+        esp_err_t err = esp_flash_erase_region(NULL, *erased_end, step);
         if (err != ESP_OK) return err;
-        *app_erased_end += step;
+        *erased_end += step;
     }
     return ESP_OK;
 }
 
 typedef struct {
     bool prepared;
-    uint32_t app_erased_end;
-    uint32_t known_app_bytes;
+    uint32_t erased_end[INSTALL_MAX_PARTS];
 } write_state_t;
 
 static esp_err_t ensure_prepared(const install_layout_t *plan, uint8_t *aux, write_state_t *ws)
@@ -347,9 +371,42 @@ static esp_err_t ensure_prepared(const install_layout_t *plan, uint8_t *aux, wri
     if (ws->prepared) return ESP_OK;
     esp_err_t err = begin_install();
     if (err == ESP_OK && plan->vault_identity) err = vault_identity(aux);
-    if (err == ESP_OK) err = erase_non_app_parts(plan, ws->known_app_bytes, &ws->app_erased_end);
-    if (err == ESP_OK) ws->prepared = true;
+    if (err == ESP_OK) {
+        for (unsigned i = 0; i < plan->count; i++) {
+            ws->erased_end[i] = plan->parts[i].target;
+        }
+        ws->prepared = true;
+    }
     return err;
+}
+
+static esp_err_t erase_remaining_parts(const install_layout_t *plan, uint32_t app_bytes,
+                                       write_state_t *ws)
+{
+    for (unsigned i = 0; i < plan->count; i++) {
+        const install_part_t *part = &plan->parts[i];
+        if (part->preserve) continue;
+        uint32_t target_end;
+        if (part->target == APP_OFFSET) {
+            uint32_t bytes = (app_bytes + 0xfffu) & ~0xfffu;
+            if (bytes > plan->app_size) return ESP_ERR_INVALID_SIZE;
+            target_end = APP_OFFSET + bytes;
+        } else {
+            target_end = part->target + ((part->size + 0xfffu) & ~0xfffu);
+        }
+        while (ws->erased_end[i] < target_end) {
+            uint32_t rem = target_end - ws->erased_end[i];
+            uint32_t step = (rem > ERASE_BLOCK ? ERASE_BLOCK : rem) & ~0xfffu;
+            if (!step || !writable(plan, ws->erased_end[i], step)) return ESP_ERR_INVALID_SIZE;
+            esp_err_t err = esp_flash_erase_region(NULL, ws->erased_end[i], step);
+            if (err != ESP_OK) return err;
+            ws->erased_end[i] += step;
+#ifdef ESP_PLATFORM
+            vTaskDelay(1);
+#endif
+        }
+    }
+    return ESP_OK;
 }
 
 static esp_err_t write_chunk_to_plan(const install_layout_t *plan, uint32_t at, uint32_t end,
@@ -367,20 +424,15 @@ static esp_err_t write_chunk_to_plan(const install_layout_t *plan, uint32_t at, 
         uint32_t chunk_len = hi - lo;
         if (!writable(plan, dest, chunk_len)) return ESP_ERR_INVALID_SIZE;
         bool is_ff = all_ff(buf + (lo - at), chunk_len);
-        if (part->target == APP_OFFSET) {
+        if (part->target == APP_OFFSET || !is_ff) {
             esp_err_t err = ensure_prepared(plan, aux, ws);
             if (err != ESP_OK) return err;
-            err = ensure_app_erased_to(plan, dest + chunk_len, &ws->app_erased_end);
+            err = ensure_part_erased_to(plan, part, dest + chunk_len, &ws->erased_end[i]);
             if (err != ESP_OK) return err;
             if (!is_ff) {
                 err = esp_flash_write(NULL, buf + (lo - at), dest, chunk_len);
                 if (err != ESP_OK) return err;
             }
-        } else if (!is_ff) {
-            esp_err_t err = ensure_prepared(plan, aux, ws);
-            if (err != ESP_OK) return err;
-            err = esp_flash_write(NULL, buf + (lo - at), dest, chunk_len);
-            if (err != ESP_OK) return err;
         }
     }
     return ESP_OK;
@@ -398,7 +450,7 @@ static esp_err_t write_second_pass(const install_source_t *work, const install_l
     uint32_t at = 0;
     while (err == ESP_OK && at < work->total_size) {
         uint32_t want = clip_hi(work->total_size - at, buf_size);
-        int got = esp_http_client_read(client, (char *)buf, want);
+        int got = read_http_chunk(client, buf, want);
         if (got <= 0 || (unsigned)got > want) { err = ESP_ERR_INVALID_RESPONSE; break; }
         uint32_t end = at + (unsigned)got;
         if (mbedtls_sha256_update(&sha, buf, (size_t)got)) { err = ESP_FAIL; break; }
@@ -471,7 +523,6 @@ esp_err_t installer_apply(const install_source_t *work, install_progress_t progr
         }
         single_pass = true;
         plan_decided = true;
-        ws.known_app_bytes = has_hint_app ? work->hint_app_bytes : 0;
         app_write_limit = has_hint_app ? work->hint_app_bytes : plan->app_size;
     }
 
@@ -493,7 +544,7 @@ esp_err_t installer_apply(const install_source_t *work, install_progress_t progr
         if (merged && !plan_decided && at < table_end && want > table_end - at) {
             want = table_end - at;
         }
-        int got = esp_http_client_read(client, (char *)buffer, want);
+        int got = read_http_chunk(client, buffer, want);
         if (got <= 0 || (unsigned)got > want) { err = ESP_ERR_INVALID_RESPONSE; break; }
         uint32_t end = at + (unsigned)got;
         if (mbedtls_sha256_update(&sha, buffer, (size_t)got)) { err = ESP_FAIL; break; }
@@ -516,7 +567,6 @@ esp_err_t installer_apply(const install_source_t *work, install_progress_t progr
                                                 has_hint_non_ff, plan) &&
                 try_app <= plan->app_size && table_md5(plan->table, true)) {
                 single_pass = true;
-                ws.known_app_bytes = has_hint_app ? work->hint_app_bytes : 0;
                 app_write_limit = has_hint_app ? work->hint_app_bytes : plan->app_size;
             }
         }
@@ -552,7 +602,7 @@ esp_err_t installer_apply(const install_source_t *work, install_progress_t progr
         }
 
         at = end;
-        uint32_t scale = single_pass ? 99u : 39u;
+        uint32_t scale = single_pass ? 96u : 39u;
         uint32_t percent = (uint32_t)((uint64_t)at * scale / work->total_size);
         if (percent != last_percent) { if (progress) progress(percent); last_percent = percent; }
     }
@@ -587,6 +637,9 @@ esp_err_t installer_apply(const install_source_t *work, install_progress_t progr
             err = ensure_prepared(plan, aux, &ws);
             if (err != ESP_OK) goto done;
         }
+        err = erase_remaining_parts(plan, app_bytes, &ws);
+        if (err != ESP_OK) goto done;
+        if (last_percent != 99u) { if (progress) progress(99u); last_percent = 99u; }
     } else {
         if (!merged && (err = esp_flash_read(NULL, table, 0x8000, INSTALL_TABLE_SIZE)) != ESP_OK) goto done;
         bool planned = table_md5(table, false) &&

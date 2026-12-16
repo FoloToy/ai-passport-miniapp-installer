@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 #include "esp_flash.h"
 #include "esp_partition.h"
 #include "esp_system.h"
@@ -107,7 +108,24 @@ static volatile uint8_t s_state = OTA_IDLE;
 static volatile uint8_t s_error = ERR_NONE;
 static volatile uint32_t s_received;
 static volatile uint32_t s_total;
+static uint32_t s_last_progress_sent = UINT32_MAX;
+static int64_t s_last_progress_us;
 static bool s_layout_valid;
+
+/* Relax BLE connection interval during HTTPS download so ESP32-C3's shared
+ * 2.4 GHz radio gives Wi-Fi >95% airtime instead of sleeping ~50% of the time. */
+static void relax_ble_for_download(void)
+{
+    if (s_conn_handle == BLE_HS_CONN_HANDLE_NONE) return;
+    struct ble_gap_upd_params params = {
+        .itvl_min = 160,            /* 200 ms */
+        .itvl_max = 320,            /* 400 ms */
+        .latency = 4,               /* skip up to 4 idle events (~1–1.6s wakeup) */
+        .supervision_timeout = 600, /* 6000 ms */
+    };
+    int rc = ble_gap_update_params(s_conn_handle, &params);
+    if (rc != 0) ESP_LOGW(TAG, "BLE conn param update rc=%d", rc);
+}
 static uint32_t s_flash_size = FLASH_SIZE;
 static uint8_t s_transfer[INSTALL_URL_MAX + 52];
 static uint16_t s_transfer_len;
@@ -217,7 +235,14 @@ static void installation_event(install_event_t event, uint32_t value,
         s_state = OTA_DOWNLOADING;
         s_received = value;
         s_total = 100;
-        notify_status();
+        int64_t now = esp_timer_get_time();
+        bool should_notify = (value == 0 || value >= 99 || s_last_progress_sent == UINT32_MAX ||
+                              value >= s_last_progress_sent + 2 || (now - s_last_progress_us) >= 400000);
+        if (should_notify) {
+            s_last_progress_sent = value;
+            s_last_progress_us = now;
+            notify_status();
+        }
     } else if (event == INSTALL_EVENT_DONE) {
         s_state = OTA_READY; s_error = ERR_NONE; notify_status();
         // The network worker has finished all reads and writes at this point.
@@ -289,7 +314,12 @@ static int commit_transfer(void)
             url[url_len] = '\0';
             err = wifi_install_download(url, read_le32(s_transfer + 4),
                                         s_transfer + 8, read_le32(s_transfer));
-            if (err == ESP_OK) { s_state = OTA_DOWNLOADING; s_received = 0; s_total = 100; notify_status(); }
+            if (err == ESP_OK) {
+                s_state = OTA_DOWNLOADING; s_received = 0; s_total = 100;
+                s_last_progress_sent = UINT32_MAX; s_last_progress_us = 0;
+                notify_status();
+                relax_ble_for_download();
+            }
         }
     } else if (s_transfer_type == 3 && s_transfer_len > 52) {
         size_t url_len = s_transfer_len - 52;
@@ -304,7 +334,12 @@ static int commit_transfer(void)
                                            read_le32(s_transfer + 40),
                                            read_le32(s_transfer + 44),
                                            hint_flags);
-            if (err == ESP_OK) { s_state = OTA_DOWNLOADING; s_received = 0; s_total = 100; notify_status(); }
+            if (err == ESP_OK) {
+                s_state = OTA_DOWNLOADING; s_received = 0; s_total = 100;
+                s_last_progress_sent = UINT32_MAX; s_last_progress_us = 0;
+                notify_status();
+                relax_ble_for_download();
+            }
         }
     }
     s_transfer_len = s_transfer_received = 0;
