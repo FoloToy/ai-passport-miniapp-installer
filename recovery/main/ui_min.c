@@ -70,7 +70,14 @@ esp_err_t ui_min_init(const char *name)
     s_screen = (installer_screen_t){ .status = I_WAIT };
     if (installer_make_app_code(name, &s_app_code)) s_screen.app_code = &s_app_code;
     if (installer_make_url_code(INSTALLER_APP_URL, &s_download_code)) s_screen.download_code = &s_download_code;
-    if (name && strlen(name) >= 4) snprintf(s_screen.suffix, sizeof s_screen.suffix, "%.4s", name + strlen(name) - 4);
+    if (name && strlen(name) >= 4) {
+        const char *tail = name + strlen(name) - 4;
+        for (int i = 0; i < 4; i++) {
+            char c = tail[i];
+            s_screen.suffix[i] = (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+        }
+        s_screen.suffix[4] = '\0';
+    }
     esp_err_t err = bsp_display_init();
     if (err != ESP_OK) return err;
     s_sent = xSemaphoreCreateBinary();
