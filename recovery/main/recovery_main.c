@@ -237,7 +237,7 @@ static void installation_event(install_event_t event, uint32_t value,
         s_total = 100;
         int64_t now = esp_timer_get_time();
         bool should_notify = (value == 0 || value >= 99 || s_last_progress_sent == UINT32_MAX ||
-                              value >= s_last_progress_sent + 2 || (now - s_last_progress_us) >= 400000);
+                              value >= s_last_progress_sent + 4 || (now - s_last_progress_us) >= 1000000);
         if (should_notify) {
             s_last_progress_sent = value;
             s_last_progress_us = now;
