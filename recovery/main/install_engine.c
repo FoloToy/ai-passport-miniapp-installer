@@ -23,7 +23,7 @@
 #define APP_OFFSET 0x10000u
 #define SECTOR 4096u
 #define ERASE_BLOCK 0x10000u
-#define CHUNK_MAX 4096u
+#define CHUNK_MAX 8192u
 
 static const char *TAG = "install_engine";
 
@@ -288,7 +288,7 @@ static esp_err_t open_package(const install_source_t *work, esp_http_client_hand
         .url = work->url,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 15000,
-        .buffer_size = CHUNK_MAX,
+        .buffer_size = 2048,
         .disable_auto_redirect = true,
     };
     *out = esp_http_client_init(&config);
