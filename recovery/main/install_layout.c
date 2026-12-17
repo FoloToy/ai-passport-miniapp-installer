@@ -157,7 +157,7 @@ static bool pack_layout(const install_part_t *all, unsigned count, unsigned main
                 plan->parts[plan->count++] = p;
                 continue;
             }
-            if (!strcmp(p.label, "legacy_cardid")) continue;
+            if (!strcmp(p.label, "legacy_cardid") || !strcmp(p.label, "cardid")) continue;
             p.copy = false;
             p.target = 0;
             fixed_reloc[fixed_count++] = p;
