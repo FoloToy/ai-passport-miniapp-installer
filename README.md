@@ -2,16 +2,29 @@
 
 # AI Passport Wireless Installer
 
-Install community plays on AI Passport from your phone. This is the source for community project **592**, maintained by [SHLcy](https://github.com/SHLcy). It is based on [FoloToy AI Passport](https://github.com/folotoy/ai-passport); original attribution and licensing are retained.
+Install community plays on AI Passport over Wi-Fi from your phone — no USB cable needed after the initial setup. This repository is based on [FoloToy AI Passport](https://github.com/FoloToy/ai-passport); original attribution and licensing are retained.
+
+## Screenshots
+
+| Connect QR (`1/2`) | Download App (`2/2`) | Online & Ready | Installing |
+| :---: | :---: | :---: | :---: |
+| ![Universal install QR screen](docs/assets/installer-screen-qr.png) | ![App download QR screen](docs/assets/installer-screen-app.png) | ![Online ready screen](docs/assets/installer-screen-online.png) | ![Installing progress screen](docs/assets/installer-screen-installing.png) |
+
+## Key Features
+
+- **Universal Scan-to-Connect QR**: Displays `https://ai-passport.folotoy.cn/install/<SN>` (`ECC_QUARTILE` with rounded finder patterns and centered Passport emblem) so scanning with WeChat launches the AI Passport mini program and connects directly to the device; the AI Passport App scans the same code. Press Up/Down to switch to page `2/2` for the App download QR (`/get-app/`).
+- **Fast Single-Pass Wi-Fi Installation (v4.2)**: Streams plays up to **6.64 MiB** directly over HTTPS with TCP SACK/OOSEQ and BLE coexistence tuning, automatic `cardid` identity vaulting (`0x356000` ↔ `0x6B4000`), and power-loss-safe partition table updates.
+- **Multi-Wi-Fi Memory**: Remembers up to **5 Wi-Fi networks** in `netcfg@0x6BC000` and automatically reconnects to the strongest in-range saved network.
+- **Reliable Recovery Boot Hook**: ESP32-C3 SAR ADC1 zero-offset self-calibration cleanly distinguishes `UP` from `DOWN`/`OK` on the resistor ladder across power-on and USB resets, paired with release-bounce button arming.
 
 ## Use
 
-1. Install the complete installer image over USB once. This clears the previous play and saved Wi-Fi.
-2. Open the AI Passport WeChat mini program, connect from the Device home page and configure a 2.4 GHz Wi-Fi network.
-3. Open the play community, select a supported play and tap Install to Device. Keep the device powered on and online while it downloads, installs and restarts.
-4. To change plays later, turn the device off, hold Power and Up together until installation mode appears, then reconnect from the mini program home page. Wi-Fi is remembered.
+1. Flash the complete first-boot installer image (`FoloToy-AI-Passport-Recovery-FirstBoot-full.bin`) at `0x0` over USB once, or update only the Recovery partition (`AI-Passport-Recovery.bin`) at `0x6C0000` to keep existing device identity (`cardid`) and saved Wi-Fi (`netcfg`).
+2. Scan the QR code on screen with WeChat or the AI Passport App — or open the **Passport** tab in the mini program / App and select the 4-character device suffix shown on screen — then configure a 2.4 GHz Wi-Fi network.
+3. Open the play community, choose a supported play, and tap **Install to Device**. Keep the device powered on while it downloads, verifies, installs, and restarts.
+4. To switch plays later, power off the device, hold **Power + Up** until the Wireless Installer screen appears, and reconnect from your phone. Saved Wi-Fi networks reconnect automatically.
 
-This project is in testing. File size alone does not guarantee compatibility; see the [compatibility contract](docs/development/engineering/ble-recovery-compatibility.md). The companion mini program is a separate project and is not included here.
+Compatibility rules are documented in the [compatibility contract](docs/development/engineering/ble-recovery-compatibility.md). Companion mobile apps and the WeChat mini program live in separate repositories.
 
 ## Build
 
@@ -23,12 +36,14 @@ idf.py -C recovery build
 python3 tools/build_recovery_bundle.py --application build/FoloToy-AI-Passport-full.bin
 ```
 
-Flash `build/FoloToy-AI-Passport-Recovery-FirstBoot-full.bin` at address `0x0`. The package contains the bootloader and permanent installer with an empty application and Wi-Fi configuration. Do not flash the template demo image instead.
+- **First-time full flash (`0x0`)**: Flash `build/FoloToy-AI-Passport-Recovery-FirstBoot-full.bin` at `0x0`. This image includes the bootloader, partition table, and permanent Wireless Installer with an empty application and blank Wi-Fi config.
+- **Recovery-only update (`0x6C0000`)**: Flash `recovery/build/AI-Passport-Recovery.bin` at `0x6C0000` (and `bootloader.bin` at `0x0` if the bootloader hook changed) to preserve `cardid@0x356000` and `netcfg@0x6BC000`.
 
-## Source map
+## Source Map
 
-- `recovery/`: BLE connection, Wi-Fi provisioning, HTTPS download, validation and installation UI.
-- `bootloader_components/recovery_boot_hook/`: Power + Up entry and interrupted-install recovery.
-- `tools/build_recovery_bundle.py`: complete first-install package generator.
-- `tests/`: host checks for layout, entry timing and package validation.
+- `recovery/`: BLE GATT service, 5-network Wi-Fi provisioning, single-pass HTTPS installer engine, and 12-row band-rendered UI.
+- `bootloader_components/recovery_boot_hook/`: SAR ADC1 self-calibrating Power + Up entry hook and interrupted-install recovery.
+- `tools/build_installer_art.py`: Packs Source Han Sans SC Medium glyphs used by `recovery/main/installer_screen.c`.
+- `tools/build_recovery_bundle.py`: Generates the complete first-boot installer package.
+- `tests/`: Host tests covering partition layout, stream validation, 234 power-cut install recovery cases, entry timing, and bundle verification.
 - [Development and hardware documentation](docs/README.md).
