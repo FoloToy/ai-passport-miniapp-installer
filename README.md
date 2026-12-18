@@ -6,13 +6,13 @@ Install community plays on AI Passport over Wi-Fi from your phone — no USB cab
 
 ## Screenshots
 
-| Connect QR (`1/2`) | Download App (`2/2`) | Online & Ready | Installing |
-| :---: | :---: | :---: | :---: |
-| ![Universal install QR screen](docs/assets/installer-screen-qr.png) | ![App download QR screen](docs/assets/installer-screen-app.png) | ![Online ready screen](docs/assets/installer-screen-online.png) | ![Installing progress screen](docs/assets/installer-screen-installing.png) |
+| Scan to Connect | Online & Ready | Installing |
+| :---: | :---: | :---: |
+| ![Universal install QR screen](docs/assets/installer-screen-qr.png) | ![Online ready screen](docs/assets/installer-screen-online.png) | ![Installing progress screen](docs/assets/installer-screen-installing.png) |
 
 ## Key Features
 
-- **Universal Scan-to-Connect QR**: Displays `https://ai-passport.folotoy.cn/install/<SN>` (`ECC_QUARTILE` with rounded finder patterns and centered Passport emblem) so scanning with WeChat launches the AI Passport mini program and connects directly to the device; the AI Passport App scans the same code. Press Up/Down to switch to page `2/2` for the App download QR (`/get-app/`).
+- **Universal Scan-to-Connect QR**: Displays a single unified QR code `https://ai-passport.folotoy.cn/install/<SN>` (`ECC_QUARTILE` with rounded finder patterns and centered Passport emblem) so scanning with WeChat launches the AI Passport mini program and connects directly to the device; the AI Passport App scans the same code.
 - **Fast Single-Pass Wi-Fi Installation (v4.2)**: Streams plays up to **6.64 MiB** directly over HTTPS with TCP SACK/OOSEQ and BLE coexistence tuning, automatic `cardid` identity vaulting (`0x356000` ↔ `0x6B4000`), and power-loss-safe partition table updates.
 - **Multi-Wi-Fi Memory**: Remembers up to **5 Wi-Fi networks** in `netcfg@0x6BC000` and automatically reconnects to the strongest in-range saved network.
 - **Reliable Recovery Boot Hook**: ESP32-C3 SAR ADC1 zero-offset self-calibration cleanly distinguishes `UP` from `DOWN`/`OK` on the resistor ladder across power-on and USB resets, paired with release-bounce button arming.

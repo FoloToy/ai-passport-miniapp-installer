@@ -6,13 +6,13 @@
 
 ## 界面预览
 
-| 扫码直连（`1/2`） | 下载 App（`2/2`） | 已联网待安装 | 正在安装 |
-| :---: | :---: | :---: | :---: |
-| ![通用直连二维码界面](docs/assets/installer-screen-qr.png) | ![下载 App 二维码界面](docs/assets/installer-screen-app.png) | ![设备已联网界面](docs/assets/installer-screen-online.png) | ![正在安装进度界面](docs/assets/installer-screen-installing.png) |
+| 扫码直连 | 已联网待安装 | 正在安装 |
+| :---: | :---: | :---: |
+| ![通用直连二维码界面](docs/assets/installer-screen-qr.png) | ![设备已联网界面](docs/assets/installer-screen-online.png) | ![正在安装进度界面](docs/assets/installer-screen-installing.png) |
 
 ## 核心特性
 
-- **通用扫码直连二维码**：首屏展示 `https://ai-passport.folotoy.cn/install/<SN>`（`ECC_QUARTILE` 纠错、圆角定位点与居中 Passport 徽标），微信扫一扫可直接拉起 AI Passport 小程序并自动连接该设备，AI Passport App 同样支持扫码直连；按上下键可切换至 `2/2` 扫码下载 App（`/get-app/`）。
+- **通用扫码直连二维码**：首屏仅展示单个通用直连二维码 `https://ai-passport.folotoy.cn/install/<SN>`（`ECC_QUARTILE` 纠错、圆角定位点与居中 Passport 徽标），微信扫一扫可直接拉起 AI Passport 小程序并自动连接该设备，AI Passport App 同样支持扫码直连。
 - **v4.2 单遍高速无线安装**：支持最大 **6.64 MiB** 玩法，通过 TCP SACK/OOSEQ 与 BLE 共存调优显著提升下载速度，并内置 `cardid` 身份安全保管区（`0x356000` ↔ `0x6B4000`）与断电保护机制。
 - **多 Wi-Fi 记忆与自动回连**：`netcfg@0x6BC000` 支持保存最近 **5 个 Wi-Fi**，开机自动扫描并优先连接信号最强的已保存网络。
 - **可靠的开机进安装器检测**：Bootloader 钩子支持 ESP32-C3 SAR ADC1 零点自校准，精准区分上键与中/下键，兼容冷启动与 USB 复位进入，并带松手回弹防误触保护。

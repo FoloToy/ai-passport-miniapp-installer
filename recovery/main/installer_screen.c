@@ -88,10 +88,6 @@ static bool app_code_available(const installer_screen_t *s)
 
 void installer_key(installer_screen_t *s, installer_key_t key)
 {
-    if (!s->phone_connected && !locked(s->status)) {
-        s->page = s->page ? 0 : 1;
-        return;
-    }
     if (!app_code_available(s)) return;
     if (key == INSTALL_KEY_CONFIRM) {
         if (s->show_app_code) s->show_app_code = false;
@@ -204,24 +200,6 @@ static void app_qr_code(band_t *band, const installer_code_t *qr)
     round_rect(band, cx - 2, cy - 2, 4, 4, 1, ACCENT);
 }
 
-/* Draws a QR code centred in a box x 0..240, y top..top+box. */
-static void qr_code(band_t *band, const installer_code_t *qr, int top, int box)
-{
-    if (!qr || !qr->modules[0]) return;
-    const int quiet = 2, size = qrcodegen_getSize(qr->modules);
-    const int scale = box / (size + quiet * 2);
-    const int width = (size + quiet * 2) * scale;
-    const int x = (240 - width) / 2, y = top + (box - width) / 2;
-    rect(band, x, y, width, width, 0xffff);
-    for (int row = 0; row < size; ++row) {
-        int top = y + (row + quiet) * scale;
-        if (top >= band->y + band->h || top + scale <= band->y) continue;
-        for (int col = 0; col < size; ++col)
-            if (qrcodegen_getModule(qr->modules, col, row))
-                rect(band, x + (col + quiet) * scale, top, scale, scale, 0);
-    }
-}
-
 static void entry(band_t *b, int y, const char *title, bool selected)
 {
     rect(b, 16, y, 208, 46, selected ? ACCENT : LINE);
@@ -245,18 +223,13 @@ void installer_band(const installer_screen_t *s, int y, int height, uint16_t *pi
     }
     if (!locked(s->status)) {
         if (!s->phone_connected) {
-            /* Two codes, switched with the keys: universal /install/<SN> QR, App download page. */
-            unsigned page = s->page ? 1 : 0;
-            label(&b, -1, 38, page ? "手机扫码下载 App" : "微信 / App 扫码连接", ACCENT);
-            if (page == 0) app_qr_code(&b, s->app_code);
-            else qr_code(&b, s->download_code, 64, 176);
+            /* Mini program and App share this one screen: same code, same pairing. */
+            label(&b, -1, 38, "微信 / App 扫码连接", ACCENT);
+            app_qr_code(&b, s->app_code);
             char connect[64];
             snprintf(connect, sizeof connect, "在「通行证」选尾号 %s", s->suffix);
-            label(&b, -1, 246, connect, INK);
-            label(&b, -1, 270, "安装玩法会覆盖当前玩法", INK);
-            char hint[40];
-            snprintf(hint, sizeof hint, "上下键切换  %u/2", page + 1);
-            label(&b, -1, 294, hint, ACCENT);
+            label(&b, -1, 250, connect, INK);
+            label(&b, -1, 278, "安装玩法会覆盖当前玩法", INK);
             return;
         }
         if (s->show_app_code && app_code_available(s)) {

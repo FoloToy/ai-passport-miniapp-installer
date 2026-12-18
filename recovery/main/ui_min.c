@@ -18,7 +18,7 @@ static SemaphoreHandle_t s_sent;
 static QueueHandle_t s_keys;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static installer_screen_t s_screen;
-static installer_code_t s_app_code, s_download_code;
+static installer_code_t s_app_code;
 static unsigned s_rev = 1;
 static volatile bool s_armed;
 
@@ -83,7 +83,6 @@ esp_err_t ui_min_init(const char *name)
 {
     s_screen = (installer_screen_t){ .status = I_WAIT };
     if (installer_make_app_code(name, &s_app_code)) s_screen.app_code = &s_app_code;
-    if (installer_make_url_code(INSTALLER_APP_URL, &s_download_code)) s_screen.download_code = &s_download_code;
     if (name && strlen(name) >= 4) {
         const char *tail = name + strlen(name) - 4;
         for (int i = 0; i < 4; i++) {
