@@ -224,7 +224,7 @@ void installer_band(const installer_screen_t *s, int y, int height, uint16_t *pi
     if (!locked(s->status)) {
         if (!s->phone_connected) {
             /* Mini program and App share this one screen: same code, same pairing. */
-            label(&b, -1, 38, "微信 / App 扫码连接", ACCENT);
+            label(&b, -1, 38, "扫码连接", ACCENT);
             app_qr_code(&b, s->app_code);
             char connect[64];
             snprintf(connect, sizeof connect, "在「通行证」选尾号 %s", s->suffix);
