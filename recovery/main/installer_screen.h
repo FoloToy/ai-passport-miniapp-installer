@@ -14,11 +14,9 @@ typedef struct {
     unsigned percent;
     /* Once a phone is connected, focus 1 is the "show App code" entry. */
     unsigned focus;
-    /* Before a phone connects: 0 WeChat mini program, 1 App download page. */
-    unsigned page;
     bool show_app_code, phone_connected;
     char suffix[5];
-    const installer_code_t *app_code, *download_code;
+    const installer_code_t *app_code;
 } installer_screen_t;
 
 void installer_key(installer_screen_t *screen, installer_key_t key);

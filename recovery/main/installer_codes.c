@@ -2,16 +2,6 @@
 #include <stdio.h>
 #include <string.h>
 
-bool installer_make_url_code(const char *url, installer_code_t *code)
-{
-    if (!code) return false;
-    memset(code, 0, sizeof(*code));
-    if (!url) return false;
-    uint8_t scratch[sizeof(code->modules)];
-    return qrcodegen_encodeText(url, scratch, code->modules, qrcodegen_Ecc_LOW,
-                               1, INSTALLER_QR_VERSION, qrcodegen_Mask_AUTO, true);
-}
-
 bool installer_make_app_code(const char *serial, installer_code_t *code)
 {
     if (!code) return false;

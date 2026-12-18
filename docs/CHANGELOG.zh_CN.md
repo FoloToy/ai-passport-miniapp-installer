@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 简化无线安装器首屏为单个通用 `/install/<SN>` 直连二维码，移除第二页下载码与底部上下键切换提示。
+
 - 从 `FoloToy/ai-passport-default-firmware` 同步无线安装器最新改进：首屏二维码升级为通用直连链接 `https://ai-passport.folotoy.cn/install/<SN>`（`ECC_QUARTILE` 纠错、圆角定位点与居中 Passport 徽标），底部提示同步更新为「在「通行证」选尾号」；Wi-Fi 记忆扩展至最近 5 个网络并按最强信号自动回连；Bootloader 钩子新增 ESP32-C3 SAR ADC1 零点自校准与 USB 复位进 Recovery 支持；`ui_min.c` 新增按键松手回弹防抖，并修复 320 px 高度下最后一条分带未裁剪导致的底部文字截断与持续闪屏问题。
 
 - 从上游 `FoloToy/ai-passport` 同步根目录 BSP CW2017 电池驱动（`components/bsp/src/bsp_battery.c`）与硬件文档：将旧的优特利 520 mAh 参数替换为万锂新能源 500 mAh `profile2 / XIL40X / 2026-10-20` 官方 80 字节曲线（`assets/battery/wanli-500mah-profile2-xil40x-20261020.txt`），并同步冷启动异常读数过滤与软降级自愈逻辑。
