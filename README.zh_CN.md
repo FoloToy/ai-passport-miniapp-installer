@@ -6,13 +6,14 @@
 
 ## 界面预览
 
-| 扫码直连 | 已联网待安装 | 正在安装 |
-| :---: | :---: | :---: |
-| ![通用直连二维码界面](docs/assets/installer-screen-qr.png) | ![设备已联网界面](docs/assets/installer-screen-online.png) | ![正在安装进度界面](docs/assets/installer-screen-installing.png) |
+| 扫码连接（中文） | 扫码连接（English） | 已联网待安装 | 正在安装 |
+| :---: | :---: | :---: | :---: |
+| ![通用直连二维码界面（中文）](docs/assets/installer-screen-qr.png) | ![通用直连二维码界面（英文）](docs/assets/installer-screen-qr-en.png) | ![设备已联网界面](docs/assets/installer-screen-online.png) | ![正在安装进度界面](docs/assets/installer-screen-installing.png) |
 
 ## 核心特性
 
-- **通用扫码直连二维码**：首屏仅展示单个通用直连二维码 `https://ai-passport.folotoy.cn/install/<SN>`（`ECC_QUARTILE` 纠错、圆角定位点与居中 Passport 徽标），微信扫一扫可直接拉起 AI Passport 小程序并自动连接该设备，AI Passport App 同样支持扫码直连。
+- **中英文双语与双区构建（`cn` / `intl`）**：在扫码连接页按任意键即可在**中文 / English** 间一键切换（偏好持久化到 `netcfg@0x6BC000`）；编译期通过 `PASSPORT_REGION=cn|intl` 决定出厂默认语言与二维码域名（国内版默认中文 + `ai-passport.folotoy.cn`，海外版默认英文 + `ai-passport.folotoy.com`）。
+- **通用扫码直连二维码**：首屏展示单个通用直连二维码（`ECC_QUARTILE` 纠错、圆角定位点与居中 Passport 徽标），微信扫一扫或 AI Passport App 均可直接扫码连接该设备。
 - **v4.2 单遍高速无线安装**：支持最大 **6.64 MiB** 玩法，通过 TCP SACK/OOSEQ 与 BLE 共存调优显著提升下载速度，并内置 `cardid` 身份安全保管区（`0x356000` ↔ `0x6B4000`）与断电保护机制。
 - **多 Wi-Fi 记忆与自动回连**：`netcfg@0x6BC000` 支持保存最近 **5 个 Wi-Fi**，开机自动扫描并优先连接信号最强的已保存网络。
 - **可靠的开机进安装器检测**：Bootloader 钩子支持 ESP32-C3 SAR ADC1 零点自校准，精准区分上键与中/下键，兼容冷启动与 USB 复位进入，并带松手回弹防误触保护。
@@ -32,8 +33,13 @@
 
 ```bash
 ./tools/validate.sh
-idf.py -C recovery build
-python3 tools/build_recovery_bundle.py --application build/FoloToy-AI-Passport-full.bin
+# 国内版（默认中文界面 + ai-passport.folotoy.cn）
+idf.py -C recovery -B build-cn -DPASSPORT_REGION=cn build
+python3 tools/build_recovery_bundle.py --recovery-build build-cn --application build/FoloToy-AI-Passport-full.bin
+
+# 海外版（默认英文界面 + ai-passport.folotoy.com）
+idf.py -C recovery -B build-intl -DPASSPORT_REGION=intl build
+python3 tools/build_recovery_bundle.py --recovery-build build-intl --application build/FoloToy-AI-Passport-full.bin --output build/FoloToy-AI-Passport-Recovery-FirstBoot-intl-full.bin
 ```
 
 - **首次完整刷入（`0x0`）**：刷入 `build/FoloToy-AI-Passport-Recovery-FirstBoot-full.bin` 到 `0x0`。该完整包包含引导程序、分区表与永久无线安装器，应用与 Wi-Fi 配置留空。

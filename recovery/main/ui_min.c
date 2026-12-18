@@ -8,8 +8,12 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 #include <stdio.h>
 #include <string.h>
+
+#define NETCFG_PARTITION "netcfg"
 
 /* The screen is drawn in 12-row bands from installer_band(): no LVGL and
  * no full-frame buffer. */
@@ -21,6 +25,48 @@ static installer_screen_t s_screen;
 static installer_code_t s_app_code;
 static unsigned s_rev = 1;
 static volatile bool s_armed;
+
+static installer_lang_t default_lang(void)
+{
+#ifdef PASSPORT_INTL
+    return INSTALL_LANG_EN;
+#else
+    return INSTALL_LANG_ZH;
+#endif
+}
+
+static installer_lang_t load_saved_lang(void)
+{
+    esp_err_t err = nvs_flash_init_partition(NETCFG_PARTITION);
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        if (nvs_flash_erase_partition(NETCFG_PARTITION) == ESP_OK) {
+            err = nvs_flash_init_partition(NETCFG_PARTITION);
+        }
+    }
+    if (err != ESP_OK) return default_lang();
+    nvs_handle_t handle;
+    if (nvs_open_from_partition(NETCFG_PARTITION, "ui", NVS_READONLY, &handle) != ESP_OK) {
+        return default_lang();
+    }
+    uint8_t value = 0xff;
+    installer_lang_t lang = default_lang();
+    if (nvs_get_u8(handle, "lang", &value) == ESP_OK) {
+        if (value == INSTALL_LANG_ZH) lang = INSTALL_LANG_ZH;
+        else if (value == INSTALL_LANG_EN) lang = INSTALL_LANG_EN;
+    }
+    nvs_close(handle);
+    return lang;
+}
+
+static void save_lang(installer_lang_t lang)
+{
+    nvs_handle_t handle;
+    if (nvs_open_from_partition(NETCFG_PARTITION, "ui", NVS_READWRITE, &handle) != ESP_OK) return;
+    if (nvs_set_u8(handle, "lang", (uint8_t)lang) == ESP_OK) {
+        nvs_commit(handle);
+    }
+    nvs_close(handle);
+}
 
 static bool on_color_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *arg)
 {
@@ -51,13 +97,19 @@ static void ui_task(void *arg)
             }
         }
         bsp_btn_t key;
+        bool lang_changed = false;
+        installer_lang_t new_lang = default_lang();
         while (s_armed && xQueueReceive(s_keys, &key, 0) == pdTRUE) {
             taskENTER_CRITICAL(&s_lock);
-            installer_key(&s_screen, key == BSP_BTN_UP ? INSTALL_KEY_UP
-                                     : key == BSP_BTN_DOWN ? INSTALL_KEY_MIDDLE : INSTALL_KEY_CONFIRM);
+            if (installer_key(&s_screen, key == BSP_BTN_UP ? INSTALL_KEY_UP
+                                         : key == BSP_BTN_DOWN ? INSTALL_KEY_MIDDLE : INSTALL_KEY_CONFIRM)) {
+                lang_changed = true;
+                new_lang = s_screen.lang;
+            }
             s_rev++;
             taskEXIT_CRITICAL(&s_lock);
         }
+        if (lang_changed) save_lang(new_lang);
         taskENTER_CRITICAL(&s_lock);
         installer_screen_t frame = s_screen;
         unsigned version = s_rev;
@@ -81,7 +133,7 @@ static void ui_task(void *arg)
 
 esp_err_t ui_min_init(const char *name)
 {
-    s_screen = (installer_screen_t){ .status = I_WAIT };
+    s_screen = (installer_screen_t){ .status = I_WAIT, .lang = load_saved_lang() };
     if (installer_make_app_code(name, &s_app_code)) s_screen.app_code = &s_app_code;
     if (name && strlen(name) >= 4) {
         const char *tail = name + strlen(name) - 4;

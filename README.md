@@ -6,13 +6,14 @@ Install community plays on AI Passport over Wi-Fi from your phone — no USB cab
 
 ## Screenshots
 
-| Scan to Connect | Online & Ready | Installing |
-| :---: | :---: | :---: |
-| ![Universal install QR screen](docs/assets/installer-screen-qr.png) | ![Online ready screen](docs/assets/installer-screen-online.png) | ![Installing progress screen](docs/assets/installer-screen-installing.png) |
+| Scan to Connect (CN) | Scan to Connect (EN) | Online & Ready | Installing |
+| :---: | :---: | :---: | :---: |
+| ![Universal install QR screen (Chinese)](docs/assets/installer-screen-qr.png) | ![Universal install QR screen (English)](docs/assets/installer-screen-qr-en.png) | ![Online ready screen](docs/assets/installer-screen-online.png) | ![Installing progress screen](docs/assets/installer-screen-installing.png) |
 
 ## Key Features
 
-- **Universal Scan-to-Connect QR**: Displays a single unified QR code `https://ai-passport.folotoy.cn/install/<SN>` (`ECC_QUARTILE` with rounded finder patterns and centered Passport emblem) so scanning with WeChat launches the AI Passport mini program and connects directly to the device; the AI Passport App scans the same code.
+- **Bilingual UI & Dual-Region Builds (`cn` / `intl`)**: Press any key on the QR screen to toggle between **Chinese** and **English** at runtime (saved to `netcfg@0x6BC000`). Build-time `PASSPORT_REGION=cn|intl` sets the default language and QR domain (`https://ai-passport.folotoy.cn/install/<SN>` for CN, `https://ai-passport.folotoy.com/install/<SN>` for INTL).
+- **Universal Scan-to-Connect QR**: Displays a single unified `ECC_QUARTILE` QR code with rounded finder patterns and centered Passport emblem so scanning with WeChat or the AI Passport App connects directly to the device.
 - **Fast Single-Pass Wi-Fi Installation (v4.2)**: Streams plays up to **6.64 MiB** directly over HTTPS with TCP SACK/OOSEQ and BLE coexistence tuning, automatic `cardid` identity vaulting (`0x356000` ↔ `0x6B4000`), and power-loss-safe partition table updates.
 - **Multi-Wi-Fi Memory**: Remembers up to **5 Wi-Fi networks** in `netcfg@0x6BC000` and automatically reconnects to the strongest in-range saved network.
 - **Reliable Recovery Boot Hook**: ESP32-C3 SAR ADC1 zero-offset self-calibration cleanly distinguishes `UP` from `DOWN`/`OK` on the resistor ladder across power-on and USB resets, paired with release-bounce button arming.
@@ -32,8 +33,13 @@ Activate ESP-IDF 5.5.3, then run from the repository root:
 
 ```bash
 ./tools/validate.sh
-idf.py -C recovery build
-python3 tools/build_recovery_bundle.py --application build/FoloToy-AI-Passport-full.bin
+# China edition (default: Chinese UI + ai-passport.folotoy.cn)
+idf.py -C recovery -B build-cn -DPASSPORT_REGION=cn build
+python3 tools/build_recovery_bundle.py --recovery-build build-cn --application build/FoloToy-AI-Passport-full.bin
+
+# International edition (English default UI + ai-passport.folotoy.com)
+idf.py -C recovery -B build-intl -DPASSPORT_REGION=intl build
+python3 tools/build_recovery_bundle.py --recovery-build build-intl --application build/FoloToy-AI-Passport-full.bin --output build/FoloToy-AI-Passport-Recovery-FirstBoot-intl-full.bin
 ```
 
 - **First-time full flash (`0x0`)**: Flash `build/FoloToy-AI-Passport-Recovery-FirstBoot-full.bin` at `0x0`. This image includes the bootloader, partition table, and permanent Wireless Installer with an empty application and blank Wi-Fi config.

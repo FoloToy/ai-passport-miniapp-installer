@@ -15,11 +15,14 @@ bool installer_make_app_code(const char *serial, installer_code_t *code)
         normalized[i] = c;
     }
     normalized[12] = 0;
-    /* Universal HTTPS install link: WeChat scans directly into the mini-program
-     * via ordinary-link QR rules and auto-connects this device; App/camera also
-     * extracts the same 12-hex serial. ECC_QUARTILE (25% recovery) supports the
+    /* Universal HTTPS install link: WeChat / App scans directly to connect this
+     * device using the 12-hex serial. ECC_QUARTILE (25% recovery) supports the
      * centered minimalist Passport emblem while keeping instant scannability. */
+#ifdef PASSPORT_INTL
+    static const char prefix[] = "https://ai-passport.folotoy.com/install/";
+#else
     static const char prefix[] = "https://ai-passport.folotoy.cn/install/";
+#endif
     char url[sizeof(prefix) + 12];
     snprintf(url, sizeof(url), "%s%s", prefix, normalized);
     uint8_t scratch[sizeof(code->modules)];
