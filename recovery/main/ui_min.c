@@ -20,6 +20,7 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static installer_screen_t s_screen;
 static installer_code_t s_app_code, s_download_code;
 static unsigned s_rev = 1;
+static volatile bool s_armed;
 
 static bool on_color_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *arg)
 {
@@ -32,16 +33,25 @@ static bool on_color_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_d
 static void on_key(bsp_btn_t key, bsp_btn_ev_t event, void *arg)
 {
     (void)arg;
+    if (!s_armed) return;
     if (event == BSP_BTN_CLICK) (void)xQueueSend(s_keys, &key, 0);
 }
 
 static void ui_task(void *arg)
 {
     (void)arg;
-    unsigned drawn = 0;
+    unsigned drawn = 0, neutral = 0;
     for (;;) {
+        if (!s_armed && drawn > 0) {
+            int mv = bsp_button_read_mv();
+            neutral = mv >= 1900 ? neutral + 1 : 0;
+            if (neutral >= 8) {
+                xQueueReset(s_keys);
+                s_armed = true;
+            }
+        }
         bsp_btn_t key;
-        while (xQueueReceive(s_keys, &key, 0) == pdTRUE) {
+        while (s_armed && xQueueReceive(s_keys, &key, 0) == pdTRUE) {
             taskENTER_CRITICAL(&s_lock);
             installer_key(&s_screen, key == BSP_BTN_UP ? INSTALL_KEY_UP
                                      : key == BSP_BTN_DOWN ? INSTALL_KEY_MIDDLE : INSTALL_KEY_CONFIRM);
@@ -54,11 +64,15 @@ static void ui_task(void *arg)
         taskEXIT_CRITICAL(&s_lock);
         if (version != drawn) {
             for (int y = 0; y < 320; y += 12) {
-                installer_band(&frame, y, 12, s_pixels);
-                for (int i = 0; i < 240 * 12; i++) s_pixels[i] = __builtin_bswap16(s_pixels[i]);
-                if (esp_lcd_panel_draw_bitmap(bsp_display_panel(), 0, y, 240, y + 12, s_pixels) != ESP_OK) break;
+                int rows = y + 12 > 320 ? 320 - y : 12;
+                installer_band(&frame, y, rows, s_pixels);
+                for (int i = 0; i < 240 * rows; i++) s_pixels[i] = __builtin_bswap16(s_pixels[i]);
+                if (esp_lcd_panel_draw_bitmap(bsp_display_panel(), 0, y, 240, y + rows, s_pixels) != ESP_OK) break;
                 if (xSemaphoreTake(s_sent, pdMS_TO_TICKS(1000)) != pdTRUE) break;
-                if (y + 12 == 320) drawn = version;
+                if (y + rows == 320) {
+                    drawn = version;
+                    bsp_display_backlight(75);
+                }
             }
         }
         vTaskDelay(pdMS_TO_TICKS(25));
@@ -86,7 +100,6 @@ esp_err_t ui_min_init(const char *name)
     esp_lcd_panel_io_callbacks_t callbacks = { .on_color_trans_done = on_color_done };
     err = esp_lcd_panel_io_register_event_callbacks(bsp_display_io(), &callbacks, NULL);
     if (err != ESP_OK) return err;
-    bsp_display_backlight(75);
     /* Buttons are optional: without them the screen still guides the phone. */
     (void)bsp_button_init(on_key, NULL);
     return xTaskCreate(ui_task, "recovery_ui", 4096, NULL, 2, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
