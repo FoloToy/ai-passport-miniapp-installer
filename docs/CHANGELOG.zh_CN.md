@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 为无线安装器新增中英文双语与双区构建支持：编译期通过 `PASSPORT_REGION=cn|intl` 决定出厂默认语言与二维码域名（`ai-passport.folotoy.cn` 与 `ai-passport.folotoy.com` 严格隔离），同时在待连接二维码页按任意键即可在中文与 English 之间切换并持久化保存到 `netcfg`。
+
 - 简化无线安装器首屏为单个通用 `/install/<SN>` 直连二维码，移除第二页下载码与底部上下键切换提示。
 
 - 从 `FoloToy/ai-passport-default-firmware` 同步无线安装器最新改进：首屏二维码升级为通用直连链接 `https://ai-passport.folotoy.cn/install/<SN>`（`ECC_QUARTILE` 纠错、圆角定位点与居中 Passport 徽标），底部提示同步更新为「在「通行证」选尾号」；Wi-Fi 记忆扩展至最近 5 个网络并按最强信号自动回连；Bootloader 钩子新增 ESP32-C3 SAR ADC1 零点自校准与 USB 复位进 Recovery 支持；`ui_min.c` 新增按键松手回弹防抖，并修复 320 px 高度下最后一条分带未裁剪导致的底部文字截断与持续闪屏问题。

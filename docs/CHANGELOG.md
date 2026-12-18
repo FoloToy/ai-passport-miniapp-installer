@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- Added Scheme A bilingual support to the Wireless Installer: compile-time `PASSPORT_REGION=cn|intl` selects the default language and domain (`ai-passport.folotoy.cn` vs `ai-passport.folotoy.com`), while pressing any button on the idle QR screen toggles between Chinese and English at runtime and persists the preference in `netcfg`.
+
 - Simplified the Wireless Installer idle screen to show only the single universal `/install/<SN>` QR code and removed the second App-download QR page and Up/Down page-switching hint.
 
 - Synced recent Recovery improvements from `FoloToy/ai-passport-default-firmware`: switched the first screen's QR code to the universal `https://ai-passport.folotoy.cn/install/<SN>` link (`ECC_QUARTILE` with rounded finder patterns and centered Passport emblem) and updated the tab prompt to reference "Passport", added 5-network Wi-Fi credential memory with strongest-RSSI auto-reconnect, added ESP32-C3 SAR ADC1 zero-offset self-calibration and USB-reset entry to the bootloader hook, added button release-bounce arming, and fixed the 320 px last-band clipping bug in `ui_min.c` that caused bottom-line truncation and continuous redraw flicker.

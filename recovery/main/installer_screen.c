@@ -1,5 +1,5 @@
 /* Installer screen ported from FoloToy/ai-passport-default-firmware
- * recovery/main/installer_screen.c (dark theme only, no back/self-update). */
+ * recovery/main/installer_screen.c (dark theme, runtime ZH/EN toggle). */
 #include "installer_screen.h"
 #include "installer_glyphs.h"
 #include "installer_wechat.h"
@@ -7,6 +7,8 @@
 #include <string.h>
 
 enum { BG = 0x0021, INK = 0xe71d, ACCENT = 0x07ff, SURFACE = 0x0884, LINE = 0x236a, ACTION = 0x0021 };
+
+#define TR(s, zh, en) ((s)->lang == INSTALL_LANG_EN ? (en) : (zh))
 
 typedef struct { int y, h; uint16_t *px; } band_t;
 
@@ -86,13 +88,18 @@ static bool app_code_available(const installer_screen_t *s)
     return s->phone_connected && s->app_code && !locked(s->status);
 }
 
-void installer_key(installer_screen_t *s, installer_key_t key)
+bool installer_key(installer_screen_t *s, installer_key_t key)
 {
-    if (!app_code_available(s)) return;
+    if (!s->phone_connected && !locked(s->status)) {
+        s->lang = (s->lang == INSTALL_LANG_EN) ? INSTALL_LANG_ZH : INSTALL_LANG_EN;
+        return true;
+    }
+    if (!app_code_available(s)) return false;
     if (key == INSTALL_KEY_CONFIRM) {
         if (s->show_app_code) s->show_app_code = false;
         else if (s->focus == 1) s->show_app_code = true;
     } else if (!s->show_app_code) s->focus = 1 - s->focus;
+    return false;
 }
 
 static void wechat_code(band_t *band)
@@ -211,38 +218,48 @@ void installer_band(const installer_screen_t *s, int y, int height, uint16_t *pi
 {
     band_t b = { y, height, pixels };
     for (int i = 0; i < 240 * height; i++) pixels[i] = BG;
-    label(&b, 12, 6, "无线安装器", ACCENT);
+    label(&b, 12, 6, TR(s, "无线安装器", "Installer"), ACCENT);
     char id[28];
-    snprintf(id, sizeof id, "设备 %s", s->suffix);
-    label(&b, 132, 6, id, INK);
+    snprintf(id, sizeof id, TR(s, "设备 %s", "ID %s"), s->suffix);
+    label(&b, s->lang == INSTALL_LANG_EN ? 146 : 132, 6, id, INK);
     rect(&b, 12, 32, 216, 1, LINE);
     if (s->status == I_UNAVAILABLE) {
-        label(&b, -1, 118, "安装器未就绪", ACCENT);
-        label(&b, -1, 166, "请重新刷入完整固件", INK);
+        label(&b, -1, 118, TR(s, "安装器未就绪", "Installer missing"), ACCENT);
+        label(&b, -1, 166, TR(s, "请重新刷入完整固件", "Flash full firmware"), INK);
         return;
     }
     if (!locked(s->status)) {
         if (!s->phone_connected) {
             /* Mini program and App share this one screen: same code, same pairing. */
-            label(&b, -1, 38, "扫码连接", ACCENT);
+            label(&b, -1, 38, TR(s, "扫码连接", "Scan to Connect"), ACCENT);
             app_qr_code(&b, s->app_code);
             char connect[64];
-            snprintf(connect, sizeof connect, "在「通行证」选尾号 %s", s->suffix);
-            label(&b, -1, 250, connect, INK);
-            label(&b, -1, 278, "安装玩法会覆盖当前玩法", INK);
+            snprintf(connect, sizeof connect, TR(s, "在「通行证」选尾号 %s", "Pick ID %s in App"), s->suffix);
+            label(&b, -1, 244, connect, INK);
+            label(&b, -1, 268, TR(s, "安装玩法会覆盖当前玩法", "Overwrites current play"), INK);
+            label(&b, -1, 294, TR(s, "按键切换 English", "Press key · 中文"), ACCENT);
             return;
         }
         if (s->show_app_code && app_code_available(s)) {
-            label(&b, -1, 38, "App 安装码", ACCENT);
+            label(&b, -1, 38, TR(s, "App 安装码", "App Install QR"), ACCENT);
             app_qr_code(&b, s->app_code);
-            label(&b, -1, 255, "在已连接的 App 中", INK);
-            label(&b, -1, 279, "点「扫一扫安装」", ACCENT);
+            label(&b, -1, 255, TR(s, "在已连接的 App 中", "In connected App"), INK);
+            label(&b, -1, 279, TR(s, "点「扫一扫安装」", "Tap Scan to Install"), ACCENT);
             return;
         }
     }
 
-    static const char *const states[] = { "扫码安装", "手机已连接", "正在连接 Wi-Fi", "设备已联网",
-                                          "正在安装", "安装完成", "Wi-Fi 未连接", "安装未完成", "玩法不兼容" };
+    const char *states[] = {
+        TR(s, "扫码安装", "Scan to Install"),
+        TR(s, "手机已连接", "App Linked"),
+        TR(s, "正在连接 Wi-Fi", "Connecting Wi-Fi"),
+        TR(s, "设备已联网", "Device Online"),
+        TR(s, "正在安装", "Installing"),
+        TR(s, "安装完成", "Complete"),
+        TR(s, "Wi-Fi 未连接", "Wi-Fi Failed"),
+        TR(s, "安装未完成", "Install Failed"),
+        TR(s, "玩法不兼容", "Incompatible"),
+    };
     bool writing = s->status == I_TRANSFER || s->status == I_DONE;
     rect(&b, 14, 64, 212, 36, SURFACE);
     label(&b, -1, 70, states[s->status], ACCENT);
@@ -252,23 +269,29 @@ void installer_band(const installer_screen_t *s, int y, int height, uint16_t *pi
         label(&b, -1, 145, value, INK);
         rect(&b, 22, 184, 196, 9, LINE);
         if (s->percent) rect(&b, 22, 184, 196 * (int)s->percent / 100, 9, ACCENT);
-        label(&b, -1, 227, s->status == I_DONE ? "即将重启" : "请保持设备开机", INK);
+        label(&b, -1, 227,
+              s->status == I_DONE ? TR(s, "即将重启", "Rebooting soon")
+                                  : TR(s, "请保持设备开机", "Keep device powered"),
+              INK);
         return;
     }
     if (s->status == I_ONLINE) {
-        label(&b, -1, 141, "在手机上打开玩法社区", INK);
-        label(&b, -1, 180, "选玩法，点「安装」", ACCENT);
+        label(&b, -1, 141, TR(s, "在手机上打开玩法社区", "Pick a play in App"), INK);
+        label(&b, -1, 180, TR(s, "选玩法，点「安装」", "Tap Install"), ACCENT);
     } else if (s->status == I_WIFI) {
-        label(&b, -1, 151, "请等设备连上 Wi-Fi", INK);
+        label(&b, -1, 151, TR(s, "请等设备连上 Wi-Fi", "Waiting for Wi-Fi"), INK);
     } else if (s->status == I_INCOMPATIBLE || s->status == I_ERROR) {
-        label(&b, -1, 141, s->status == I_INCOMPATIBLE ? "请在手机上换个玩法" : "请在手机上重新选玩法", INK);
-        label(&b, -1, 180, "再点「安装」", ACCENT);
+        label(&b, -1, 141,
+              s->status == I_INCOMPATIBLE ? TR(s, "请在手机上换个玩法", "Pick another play")
+                                          : TR(s, "请在手机上重新选玩法", "Retry in App"),
+              INK);
+        label(&b, -1, 180, TR(s, "再点「安装」", "Tap Install"), ACCENT);
     } else {
-        label(&b, -1, 141, "手机选 2.4 GHz Wi-Fi", INK);
-        label(&b, -1, 180, "输入密码，点连接", ACCENT);
+        label(&b, -1, 141, TR(s, "手机选 2.4 GHz Wi-Fi", "Select 2.4 GHz Wi-Fi"), INK);
+        label(&b, -1, 180, TR(s, "输入密码，点连接", "Enter password & join"), ACCENT);
     }
     if (app_code_available(s)) {
-        entry(&b, 223, "显示 App 安装码", s->focus == 1);
-        label(&b, -1, 290, "上中切换 · 下键确认", INK);
+        entry(&b, 223, TR(s, "显示 App 安装码", "Show App Install QR"), s->focus == 1);
+        label(&b, -1, 290, TR(s, "上中切换 · 下键确认", "UP/MID · BOT Confirm"), INK);
     }
 }

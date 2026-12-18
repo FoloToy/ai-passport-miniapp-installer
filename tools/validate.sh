@@ -44,6 +44,11 @@ run_static_checks() {
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Ibootloader_components/recovery_boot_hook \
         tests/test_recovery_hold.c -o "${test_dir}/test_recovery_hold"
     "${test_dir}/test_recovery_hold"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Irecovery/main -Irecovery/components/installer_qr \
+        tests/test_installer_screen.c recovery/main/installer_screen.c \
+        recovery/main/installer_codes.c recovery/components/installer_qr/qrcodegen.c \
+        -o "${test_dir}/test_installer_screen"
+    "${test_dir}/test_installer_screen"
     python3 tests/test_build_recovery_bundle.py
     python3 tests/test_verify_firmware.py
     rm -rf "${test_dir}"

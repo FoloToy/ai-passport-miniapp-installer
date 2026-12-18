@@ -3,3 +3,6 @@ idf_component_register(
     INCLUDE_DIRS "."
     REQUIRES display_min installer_qr bt mbedtls nvs_flash spi_flash esp_wifi esp_coex esp_netif esp_http_client bootloader_support
 )
+if(PASSPORT_REGION STREQUAL "intl")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PASSPORT_INTL=1)
+endif()
