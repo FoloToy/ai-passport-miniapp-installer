@@ -25,8 +25,14 @@ bool installer_make_app_code(const char *serial, installer_code_t *code)
         normalized[i] = c;
     }
     normalized[12] = 0;
-    static const char prefix[] = "https://ai-passport.folotoy.cn/tools/web-flasher/#install=";
+    /* Universal HTTPS install link: WeChat scans directly into the mini-program
+     * via ordinary-link QR rules and auto-connects this device; App/camera also
+     * extracts the same 12-hex serial. ECC_QUARTILE (25% recovery) supports the
+     * centered minimalist Passport emblem while keeping instant scannability. */
+    static const char prefix[] = "https://ai-passport.folotoy.cn/install/";
     char url[sizeof(prefix) + 12];
     snprintf(url, sizeof(url), "%s%s", prefix, normalized);
-    return installer_make_url_code(url, code);
+    uint8_t scratch[sizeof(code->modules)];
+    return qrcodegen_encodeText(url, scratch, code->modules, qrcodegen_Ecc_QUARTILE,
+                               1, INSTALLER_QR_VERSION, qrcodegen_Mask_AUTO, true);
 }
